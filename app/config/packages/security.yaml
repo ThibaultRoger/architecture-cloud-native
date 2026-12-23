@@ -32,3 +32,10 @@ security:
     access_control:
         - { path: ^/connexion$, roles: PUBLIC_ACCESS }
         - { path: ^/, roles: ROLE_USER }
+
+when@test:
+    security:
+        # En test, DEMO_PASSWORD_HASH contient le mot de passe en clair : rapide,
+        # et sans empreinte à recopier.
+        password_hashers:
+            Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: plaintext

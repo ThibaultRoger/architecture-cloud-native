@@ -1,0 +1,44 @@
+# Les tests, avec une vraie base MySQL. Lancé par « make test », à l'identique
+# sur ton PC et dans GitHub Actions.
+#
+# Les mots de passe écrits ici ne protègent rien : la base est vide, vit en
+# mémoire et disparaît à la fin des tests.
+#
+# Aucun réseau n'est créé ici, exprès : MicroK8s redémarre dès que les adresses
+# IP du PC changent, donc à chaque réseau Docker créé ou supprimé.
+name: produits-test
+
+services:
+  mysql:
+    image: mysql:8.4
+    # Le réseau par défaut de Docker, toujours présent.
+    network_mode: bridge
+    environment:
+      MYSQL_DATABASE: produits
+      MYSQL_USER: produits
+      MYSQL_PASSWORD: test
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  tests:
+    build:
+      context: app
+      target: test
+    # Partage le réseau de MySQL, comme deux conteneurs d'un même pod : la base
+    # est donc à l'adresse 127.0.0.1.
+    network_mode: service:mysql
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      APP_SECRET: test
+      APP_VERSION: test
+      POD_NAME: test
+      DEMO_PASSWORD_HASH: mot-de-passe-de-test
+      DATABASE_URL: mysql://produits:test@127.0.0.1:3306/produits?charset=utf8mb4

@@ -4,6 +4,10 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: produits
+  annotations:
+    # Si ce fichier disparaît de Git, ArgoCD ne supprime pas le namespace : il
+    # emporterait MySQL et ses données.
+    argocd.argoproj.io/sync-options: Prune=false
   labels:
     # Kubernetes refuse ici les pods trop permissifs (root, privilèges, etc.).
     pod-security.kubernetes.io/enforce: restricted

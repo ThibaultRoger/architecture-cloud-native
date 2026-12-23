@@ -1,0 +1,23 @@
+# La liste de ce qui est déployé. ArgoCD lit ce fichier et applique le résultat,
+# que tu peux voir avec « make manifests ».
+#
+# Kustomize est intégré à kubectl et à ArgoCD : rien à installer.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 00-namespace.yaml
+  - 10-configmap.yaml
+  - 20-mysql.yaml
+  - 25-migration.yaml
+  - 30-app-deployment.yaml
+  - 31-app-service.yaml
+  - 32-app-ingress.yaml
+
+# Remplace « image: produits » partout, dans l'appli comme dans la migration.
+# La version en service se lit ici, et nulle part ailleurs.
+images:
+  - name: produits
+    newName: ghcr.io/thibaultroger/architecture-cloud-native/produits
+    # Écrit par GitHub Actions à chaque livraison. Ne le modifie pas à la main.
+    newTag: pas-encore-publiee

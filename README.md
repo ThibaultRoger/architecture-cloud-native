@@ -1,119 +1,225 @@
-# Produits, étape 1 : une appli et sa base dans Kubernetes
+# Produits, étape 2 : livrer avec Git
 
-Une petite appli Symfony (connexion, ajout et liste de produits) et sa base MySQL, déployées sur MicroK8s avec des manifests écrits à la main. Chaque manifest est commenté : lis-les dans l'ordre de leur numéro, c'est le cœur de cette étape.
+À l'étape 1, tu déployais depuis ton PC avec `make`. Maintenant, **Git décrit ce qui doit tourner, et ArgoCD s'en charge**. C'est le principe du GitOps : pour livrer, tu fais un `git push`, et tu ne touches plus au cluster.
+
+> Chaque étape a sa branche : tu es sur `etape-2`. Documentation de l'étape précédente : [étape 1](README-etape-1.md).
 
 ```
-app/                     L'appli Symfony et son Dockerfile
-k8s/00-namespace.yaml    L'espace réservé au projet
-k8s/10-configmap.yaml    La configuration non secrète
-k8s/20-mysql.yaml        La base : Service et StatefulSet, avec son disque
-k8s/30-app-deployment.yaml   L'appli : deux pods, sondes, limites, sécurité
-k8s/31-app-service.yaml      L'adresse stable devant les deux pods
-k8s/32-app-ingress.yaml      L'entrée depuis le navigateur
-k8s/migration/job.yaml   La mise à jour du schéma de la base
-scripts/creer-secrets.sh Les mots de passe, jamais versionnés
-Makefile                 Les raccourcis
+git push ──> GitHub Actions ──────────────────────> Git <────── ArgoCD ──> MicroK8s
+             1. teste                               la version   lit le dépôt et
+             2. construit et publie l'image         en service   applique les écarts
+             3. écrit la version dans Git
 ```
 
-## Préparer le PC (une seule fois)
+GitHub n'accède jamais à ton cluster : c'est ArgoCD qui vient lire Git. Ton PC n'a donc pas besoin d'être exposé sur Internet.
 
-Il faut Docker, `make` et MicroK8s.
+| | Étape 1 | Étape 2 |
+|---|---|---|
+| Construire l'image | `make image` sur ton PC | GitHub Actions |
+| La transporter | `make import` | GHCR, le registre d'images de GitHub |
+| Choisir la version | `make version V=0.2.0` | Le numéro du commit, automatiquement |
+| Migrer la base | `make migrate` | ArgoCD, avant chaque nouvelle version |
+| Déployer | `make app` | ArgoCD |
+| Revenir en arrière | `kubectl rollout undo` | `git revert` |
+
+## Les fichiers à lire
+
+Lis-les dans cet ordre, ils sont commentés.
+
+```
+app/tests/                       Les tests : connexion, ajout, doublons, sondes
+compose.test.yaml                Les tests avec une vraie base MySQL
+.github/workflows/appli.yml      Tests, image, version dans Git
+.github/workflows/manifests.yml  La vérification des manifests
+k8s/kustomization.yaml           Ce qui est déployé, et dans quelle version
+k8s/25-migration.yaml            La migration, lancée par ArgoCD entre MySQL et l'appli
+argocd/application.yaml          Le lien entre le dépôt et le cluster
+```
+
+## Passer de l'étape 1 à l'étape 2
+
+Il faut MicroK8s démarré, l'étape 1 déployée et ArgoCD installé dans le cluster. Tes produits et tes mots de passe sont conservés.
+
+**1. Vérifie tout sur ton PC**
 
 ```bash
-sudo snap install microk8s --classic
-sudo usermod -aG microk8s $USER && newgrp microk8s
-microk8s status --wait-ready
-microk8s enable dns hostpath-storage ingress
-echo "127.0.0.1 produits.test" | sudo tee -a /etc/hosts
-alias kubectl='microk8s kubectl'
+make test        # les tests, avec une vraie base
+make image       # l'image se construit et démarre
+make verifier    # les manifests sont valides
 ```
 
-- `dns` permet aux pods de se trouver par leur nom : l'appli joint sa base à l'adresse `mysql`.
-- `hostpath-storage` crée les disques demandés par les pods, dans un dossier de ton PC.
-- `ingress` installe la porte d'entrée HTTP du cluster, sur le port 80.
+**2. Pousse sur GitHub**
 
-## Déployer
+```bash
+git push -u origin etape-1   # l'étape 1, telle qu'elle est aujourd'hui sur main
+git add -A                   # tu es sur la branche etape-2
+git commit -m "feat: livre avec GitHub Actions et ArgoCD (étape 2)"
+git push -u origin etape-2
+```
 
-La première fois, lance les commandes une à une pour voir ce que chacune crée. Ensuite, `make up` enchaîne le tout.
+Suis les trois jobs dans l'onglet [Actions](https://github.com/ThibaultRoger/architecture-cloud-native/actions).
 
-| Commande | Ce qui se passe |
-|---|---|
-| `make image` | Docker construit l'image `produits:0.1.0`. |
-| `make import` | L'image est copiée dans MicroK8s, qui ne voit pas les images de Docker. |
-| `make namespace` | Le namespace `produits` est créé. |
-| `make secrets` | Les mots de passe sont générés. Tu choisis celui des comptes de démonstration. |
-| `make mysql` | MySQL démarre et crée sa base. |
-| `make migrate` | Un Job crée les tables, puis s'arrête. |
-| `make app` | Les deux pods de l'appli démarrent, avec leur Service et leur Ingress. |
+**3. Rends l'image publique**
 
-Ouvre <http://produits.test> et connecte-toi avec `alice` ou `bob`. `make status` montre tout ce qui tourne.
+GHCR crée toujours les images en privé, et ArgoCD ne donne pas de mot de passe au cluster. Dans les [réglages de l'image](https://github.com/users/ThibaultRoger/packages/container/architecture-cloud-native%2Fproduits/settings), en bas : *Change visibility*, puis *Public*. C'est définitif, mais l'image ne contient que du code déjà public et aucun secret.
+
+**4. Récupère la version écrite par GitHub Actions**
+
+```bash
+git pull
+grep newTag k8s/kustomization.yaml      # sha-… au lieu de pas-encore-publiee
+```
+
+**5. Confie le projet à ArgoCD**
+
+```bash
+kubectl -n produits delete job produits-migration
+make argocd
+make status
+```
+
+La première ligne supprime le Job créé à la main à l'étape 1. Sinon, ArgoCD le prend pour un intrus et saute la première migration.
+
+C'est réussi quand `make status` affiche `Synced` et `Healthy`, et que le bas de page de <http://produits.test> montre une version `sha-…`.
+
+**Voir ArgoCD.** Lance `make argocd-ui`, puis ouvre <https://localhost:8443> (l'avertissement du navigateur est normal). L'utilisateur est `admin`. Si tu n'as jamais changé le mot de passe, le voici :
+
+```bash
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+```
+
+## Livrer, au quotidien
+
+```bash
+git pull                     # GitHub Actions a peut-être écrit une version
+# … modifie le code …
+make test
+git commit -am "feat: …" && git push
+```
+
+ArgoCD relit Git toutes les 3 minutes au plus. `make sync` lui demande de le faire tout de suite.
+
+## Les branches
+
+| Branche | Contenu | Déployée par ArgoCD |
+|---|---|---|
+| `etape-1` | L'étape 1, figée | Non |
+| `etape-2` | L'étape en cours : tu travailles ici | Oui |
+| `main` | La dernière étape terminée, celle que GitHub affiche en premier | Non |
+
+Pour voir tout ce qu'une étape a changé : `git diff etape-1 etape-2`.
+
+Quand l'étape 2 est finie, `main` la rejoint et l'étape 3 part de là :
+
+```bash
+git switch etape-2 && git pull
+git switch main && git pull && git merge --ff-only etape-2 && git push
+git switch -c etape-3
+```
+
+Dans la branche `etape-3`, il suffira de changer `targetRevision` dans `argocd/application.yaml`, de pousser, puis de relancer `make argocd` : le cluster passera d'une étape à l'autre.
 
 ## Exercices
 
-Garde `kubectl -n produits get pods -w` ouvert dans un second terminal pour voir les pods bouger en direct.
+Garde l'interface d'ArgoCD ouverte à côté.
 
-**1. Deux pods, une seule session.** Recharge la liste plusieurs fois et regarde le bas de page : le nom du pod change, mais tu restes connecté. Les sessions sont dans MySQL. Avec des sessions sur le disque de chaque conteneur, tu serais déconnecté au hasard.
+**1. Livrer sans toucher au cluster.** Change un texte dans `app/templates/`, puis commit et push. Suis les jobs dans GitHub, puis la mise à jour dans ArgoCD. Le bas de page affiche le numéro de ton commit : compare avec `git log --oneline`.
 
-**2. Tuer un pod.**
-
-```bash
-kubectl -n produits delete pod <nom-d-un-pod-produits>
-```
-
-Un remplaçant arrive tout de suite et le site continue de répondre. Tu n'as pas demandé de redémarrage : tu as déclaré `replicas: 2`, et Kubernetes ramène la réalité à ce que tu as déclaré.
-
-**3. Couper la base.**
+**2. Modifier le cluster à la main.**
 
 ```bash
+kubectl -n produits scale deployment/produits --replicas=5
 kubectl -n produits scale statefulset/mysql --replicas=0
 ```
 
-Les pods de l'appli passent à `0/1`, sans redémarrer, et le site renvoie une erreur 503 : la sonde *readiness* échoue, la sonde *liveness* non. Remets `--replicas=1` : tout revient, et tes produits sont toujours là grâce au volume.
+En quelques secondes, tout revient comme avant. À l'étape 1, Kubernetes réparait ce que tu avais déclaré. Maintenant, ArgoCD protège aussi la déclaration elle-même. Pour avoir vraiment 3 pods, change `replicas` dans `k8s/30-app-deployment.yaml` et pousse.
 
-**4. Déployer une version cassée.**
-
-```bash
-kubectl -n produits set image deployment/produits php=produits:9.9.9
-kubectl -n produits get pods
-kubectl -n produits rollout undo deployment/produits
-```
-
-Le nouveau pod reste bloqué (`ErrImageNeverPull`), mais les deux anciens servent toujours le site. C'est l'effet de `maxUnavailable: 0`. La dernière commande revient en arrière ; son avertissement est normal, car tu as modifié le cluster sans passer par les fichiers. L'étape 2 (GitOps) règle justement ce problème.
-
-**5. Livrer une nouvelle version.** Modifie un texte dans `app/templates/`, puis :
+**3. Revenir en arrière.** Après l'exercice 1 :
 
 ```bash
-make version V=0.2.0
-make image import migrate app
+git pull
+git log --oneline -3                 # repère « deploy: produits sha-… »
+git revert --no-edit <ce commit>
+git push && make sync
 ```
 
-Recharge la page pendant la mise à jour : le numéro de version change en bas de page, sans coupure.
+L'ancienne version revient sans rien reconstruire, car son image est toujours dans GHCR. Et l'historique Git dit qui a changé quoi, et quand.
+
+**4. Laisser la CI bloquer une erreur.** Travaille sur une branche :
+
+```bash
+git switch -c essai-casse
+sed -i 's/SELECT 1/SELECT rien/' app/src/Controller/HealthController.php
+git commit -am "test: casse la sonde" && git push -u origin essai-casse
+```
+
+Ouvre une pull request vers `etape-2` (GitHub propose `main` par défaut) : les tests échouent, aucune image n'est publiée et le site ne bouge pas. Ferme-la ensuite, puis `git switch etape-2`.
+
+**5. Protéger MySQL, uniquement par Git.** Pour l'instant, n'importe quel pod du cluster peut joindre la base. Vérifie-le :
+
+```bash
+kubectl run sonde --rm -i --restart=Never --image=busybox:1.37 -- \
+  sh -c "sleep 1; nc -z -w 3 mysql.produits 3306 && echo joignable || echo bloqué"
+```
+
+Crée `k8s/21-mysql-acces.yaml`, ajoute-le à la liste de `k8s/kustomization.yaml`, lance `make verifier`, puis pousse :
+
+```yaml
+# Seuls l'appli et sa migration peuvent joindre MySQL.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql
+  namespace: produits
+spec:
+  podSelector:
+    matchLabels:
+      app: mysql
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [produits, produits-migration]
+      ports:
+        - port: 3306
+```
+
+Relance la sonde : elle est bloquée, et l'appli fonctionne toujours. Garde ce fichier, il servira à l'étape 3.
 
 ## Quand ça coince
 
-Trois commandes répondent à presque tout :
-
 ```bash
-kubectl -n produits get pods                # Quel pod a un problème ?
-kubectl -n produits describe pod <nom>      # Pourquoi ? Lis « Events », à la fin.
-kubectl -n produits logs <nom>              # Que dit l'appli ?
+make status                                                # Que voit ArgoCD ?
+kubectl -n argocd describe application produits            # Pourquoi ? Lis la fin.
+kubectl -n produits logs job/produits-migration            # Et la migration ?
 ```
 
 | Symptôme | Cause probable |
 |---|---|
-| `ErrImageNeverPull` | L'image n'est pas dans MicroK8s : `make import`. |
-| `CreateContainerConfigError` | Un Secret ou le ConfigMap manque : `make secrets`, puis `make mysql`. |
-| `mysql-0` reste `Pending` | L'addon `hostpath-storage` n'est pas activé. |
-| `produits.test` ne répond pas | Regarde `kubectl -n ingress get pods`. Si le pod est `Pending`, un autre programme occupe le port 80 de ton PC. Sinon, remplace `127.0.0.1` par l'adresse IP du PC dans `/etc/hosts`. |
-| `Access denied` ou `Host is not allowed` dans la migration | MySQL a été interrompu pendant son tout premier démarrage, ou le Secret a changé depuis. Repars de zéro : `make clean`, puis `make up`. |
+| `git push` est refusé (`fetch first`) | GitHub Actions a écrit une version entre-temps : `git pull --rebase`, puis `git push`. |
+| `ImagePullBackOff` avec `unauthorized` ou `denied` | L'image est encore privée : étape 3 ci-dessus. |
+| `ImagePullBackOff` avec `not found` | La version est encore `pas-encore-publiee` : attends la fin de GitHub Actions, puis `make sync`. |
+| La nouvelle version n'arrive pas | Vérifie que GitHub Actions a fini, puis `make sync`. |
+| ArgoCD reste en échec après une migration cassée | Pousse un correctif : ArgoCD relit Git à chaque nouvel essai. |
+| `CreateContainerConfigError` | Les Secrets manquent : `make secrets`. |
+| Tous les pods redémarrent d'un coup | MicroK8s redémarre quand les adresses IP du PC changent, par exemple quand un `docker compose up` ou `down` d'un autre projet crée ou supprime un réseau. Tout revient seul en une minute environ. |
 
-`make clean` supprime tout le projet, **y compris les données de MySQL**.
+## Repartir de zéro
+
+`make clean` supprime tout, **y compris les données de MySQL**. Pour réinstaller :
+
+```bash
+make namespace
+make secrets       # avant ArgoCD : les Secrets ne sont pas dans Git
+make argocd
+```
 
 ## Ce qui manque volontairement
 
-- **HTTPS** : le site est en HTTP, uniquement sur ton PC. Il arrivera avec Keycloak, à l'étape 3.
-- **De vrais comptes** : `alice` et `bob` partagent un mot de passe et disparaissent aussi à l'étape 3.
-- **Des tests automatisés et un registre d'images** : étape 2, avec GitHub Actions, GHCR et ArgoCD.
+- **HTTPS et de vrais comptes** : étape 3, avec Keycloak.
 - **Des sauvegardes** : étape 4. D'ici là, n'y mets rien d'important.
-
-Un Secret Kubernetes est encodé, pas chiffré : quiconque a accès au namespace peut le lire. C'est pourquoi ils ne vont jamais dans Git.
+- **Les Secrets dans Git** : ils sont toujours créés à la main, car un Secret est encodé, pas chiffré. Sealed Secrets permettrait de les versionner chiffrés.
+- **L'analyse des failles et la signature de l'image** : ton dépôt `ci-cd` montre comment les ajouter.

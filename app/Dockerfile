@@ -1,4 +1,4 @@
-# Étape 1 : installer les dépendances PHP.
+# Étape « vendor » : installer les dépendances PHP.
 # Composer reste dans cette étape, il n'arrive jamais en production.
 FROM composer:2 AS vendor
 
@@ -9,12 +9,26 @@ WORKDIR /app
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-autoloader --no-scripts --no-interaction --prefer-dist --ignore-platform-reqs
 
-COPY . .
+# Dossier par dossier, pour que les tests n'arrivent jamais en production.
+COPY bin bin
+COPY config config
+COPY migrations migrations
+COPY public public
+COPY src src
+COPY templates templates
 RUN composer dump-autoload --no-dev --classmap-authoritative --ignore-platform-reqs
 
 
-# Étape 2 : l'image qui tourne dans Kubernetes.
-FROM dunglas/frankenphp:1-php8.5-trixie
+# Étape « vendor-test » : la même chose, plus PHPUnit et les tests.
+FROM vendor AS vendor-test
+
+COPY phpunit.xml ./
+COPY tests tests
+RUN composer install --no-scripts --no-interaction --prefer-dist --ignore-platform-reqs
+
+
+# Étape « base » : PHP et le serveur web, communs aux tests et à la production.
+FROM dunglas/frankenphp:1-php8.5-trixie AS base
 
 RUN install-php-extensions pdo_mysql
 
@@ -26,10 +40,32 @@ RUN setcap -r /usr/local/bin/frankenphp \
     && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 
 COPY docker/app.ini "$PHP_INI_DIR/conf.d/zz-app.ini"
+
+WORKDIR /app
+
+
+# Étape « test » : construite seulement par « make test » (--target test).
+FROM base AS test
+
+COPY --from=vendor-test /app /app
+RUN echo "<?php return ['APP_ENV' => 'test'];" > .env.local.php
+
+ENV APP_ENV=test \
+    APP_BUILD_DIR=/tmp/build \
+    APP_CACHE_DIR=/tmp/cache
+
+USER 10001
+
+CMD ["sh", "-c", "php bin/console doctrine:migrations:migrate --no-interaction && php vendor/bin/phpunit"]
+
+
+# Dernière étape, donc celle que Docker construit par défaut : l'image qui
+# tourne dans Kubernetes.
+FROM base AS prod
+
 COPY docker/Caddyfile /etc/caddy/Caddyfile
 
 # Le code appartient à root : l'utilisateur de l'appli peut le lire, pas le modifier.
-WORKDIR /app
 COPY --from=vendor /app /app
 
 # Le conteneur tourne en lecture seule, sauf /tmp. Symfony distingue ce qui est
@@ -48,6 +84,13 @@ RUN echo "<?php return ['APP_ENV' => 'prod'];" > .env.local.php \
        DATABASE_URL=mysql://build:build@build/build \
        php bin/console cache:warmup \
     && rm -rf /tmp/cache
+
+# La version est gravée dans l'image : l'image et son numéro ne peuvent plus se
+# contredire. En dernier, car elle change à chaque build et invalide le cache.
+ARG APP_VERSION=locale
+ENV APP_VERSION=$APP_VERSION
+# Relie l'image au dépôt sur GitHub.
+LABEL org.opencontainers.image.source="https://github.com/ThibaultRoger/architecture-cloud-native"
 
 # Un numéro plutôt qu'un nom : Kubernetes peut ainsi vérifier que ce n'est pas root.
 USER 10001

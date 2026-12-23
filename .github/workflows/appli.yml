@@ -1,0 +1,109 @@
+# De ton « git push » à une nouvelle version dans Git, prête pour ArgoCD.
+#
+#   tests  ->  image  ->  deploiement
+#
+# GitHub ne touche jamais au cluster : il s'arrête à un commit.
+name: Appli
+
+on:
+  push:
+    # Une branche par étape. « main » n'est pas là : elle ne déploie rien.
+    branches: ["etape-*"]
+    # Un changement dans k8s/ ou dans la doc ne demande pas de nouvelle image.
+    paths: &chemins
+      - app/**
+      - compose.test.yaml
+      - scripts/tester-image.sh
+      - .github/workflows/appli.yml
+  pull_request:
+    paths: *chemins
+
+# Le minimum par défaut. Chaque job ajoute le seul droit dont il a besoin.
+permissions:
+  contents: read
+
+# Une livraison à la fois, dans l'ordre.
+concurrency:
+  group: appli-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/thibaultroger/architecture-cloud-native/produits
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Une action est désignée par son commit : une étiquette peut être déplacée
+      # par un attaquant, un commit non.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+
+  image:
+    name: Image
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choisir la version
+        id: version
+        # Le commit d'origine : depuis le bas de page, on retrouve le code exact.
+        run: echo "version=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - name: Construire
+        run: docker build --build-arg APP_VERSION="$VERSION" --tag "$IMAGE:$VERSION" app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      - name: Essayer l'image avec les restrictions de Kubernetes
+        run: ./scripts/tester-image.sh "$IMAGE:$VERSION"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      - name: Publier sur GHCR
+        if: github.event_name == 'push'
+        run: |
+          echo "$JETON" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          # Fourni par GitHub pour ce job, et expiré dès qu'il se termine.
+          JETON: ${{ github.token }}
+
+  deploiement:
+    name: Version dans Git
+    needs: image
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # La branche poussée, dans son état le plus récent.
+          ref: ${{ github.ref_name }}
+      - name: Écrire la version dans k8s/kustomization.yaml
+        # Un commit poussé avec le jeton de GitHub Actions ne relance pas de
+        # workflow : pas de boucle infinie.
+        run: |
+          sed -i "s/newTag: .*/newTag: $VERSION/" k8s/kustomization.yaml
+          if git diff --quiet; then
+            echo "La version $VERSION est déjà dans Git."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --all --message "deploy: produits $VERSION"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+        env:
+          VERSION: ${{ needs.image.outputs.version }}

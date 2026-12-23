@@ -3,15 +3,25 @@
 # Pourquoi pas au démarrage de l'appli ? Avec deux pods, les migrations se
 # lanceraient deux fois en même temps.
 #
-# Ce fichier est dans un sous-dossier, car un Job terminé ne se modifie pas : on
-# le supprime et on le recrée à chaque version (voir « make migrate »).
+# ArgoCD déploie par vagues et attend que l'une soit saine avant la suivante :
+#   vague 0  MySQL et la configuration
+#   vague 1  cette migration
+#   vague 2  l'appli et son ingress
+# Si la migration échoue, la nouvelle version de l'appli n'est jamais déployée.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: produits-migration
   namespace: produits
+  annotations:
+    # Un « hook » est relancé à chaque synchronisation. Un Job terminé ne se
+    # modifie pas : ArgoCD supprime donc l'ancien avant de créer le nouveau.
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
 spec:
-  backoffLimit: 3
+  # Un seul nouvel essai : une migration cassée ne se répare pas toute seule.
+  backoffLimit: 1
   activeDeadlineSeconds: 300
   template:
     metadata:
@@ -25,18 +35,46 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+      # S'exécute avant la migration, et doit réussir. Un pod tout neuf peut être
+      # refusé pendant une seconde ou deux, le temps que le réseau du cluster
+      # apprenne son adresse : on attend, au lieu de supposer que tout est prêt.
+      initContainers:
+        - name: attendre-mysql
+          image: produits
+          imagePullPolicy: IfNotPresent
+          command: ["php", "-r"]
+          args:
+            - |
+              for ($essai = 1; $essai <= 30; $essai++) {
+                  if (@fsockopen('mysql', 3306, timeout: 1)) {
+                      echo "MySQL répond (essai $essai).\n";
+                      exit(0);
+                  }
+                  sleep(1);
+              }
+              echo "MySQL ne répond pas.\n";
+              exit(1);
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
       containers:
         - name: migration
           # Toujours la même image que l'appli : le code et son schéma vont ensemble.
-          image: produits:0.1.0
-          imagePullPolicy: Never
+          image: produits
+          imagePullPolicy: IfNotPresent
           args: ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction", "--allow-no-migration"]
           envFrom:
             - configMapRef:
                 name: mysql-config
           env:
-            - name: APP_VERSION
-              value: "0.1.0"
             - name: POD_NAME
               valueFrom:
                 fieldRef:

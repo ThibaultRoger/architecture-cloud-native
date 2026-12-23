@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Les variables d'environnement (base, secret) viennent de compose.test.yaml. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         recordTestRunHistory="false"
+         colors="true"
+         failOnWarning="true"
+         failOnRisky="true">
+    <php>
+        <server name="KERNEL_CLASS" value="App\Kernel" force="true"/>
+    </php>
+    <testsuites>
+        <testsuite name="Appli">
+            <directory>tests</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

@@ -1,0 +1,34 @@
+# Le contrat entre Git et le cluster : « le dossier k8s de la branche etape-2
+# décrit le namespace produits ». À appliquer une seule fois, avec « make argocd ».
+#
+# ArgoCD vient lire le dépôt toutes les 3 minutes au plus. C'est lui qui appelle
+# GitHub, jamais l'inverse : ton PC n'a pas besoin d'être exposé sur Internet.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: produits
+  namespace: argocd
+  # Sans « finalizer », supprimer cette Application arrête le suivi mais laisse
+  # tourner l'appli et sa base.
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ThibaultRoger/architecture-cloud-native.git
+    # Une branche par étape : c'est cette ligne qui choisit celle qui est déployée.
+    targetRevision: etape-2
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: produits
+  syncPolicy:
+    automated:
+      # Un fichier retiré de Git est supprimé du cluster.
+      prune: true
+      # Une modification faite à la main dans le cluster est annulée.
+      selfHeal: true
+    # Après un échec (une migration cassée, par exemple), deux nouveaux essais.
+    # « refresh » : chaque essai relit Git, pour prendre ton correctif s'il est
+    # arrivé, au lieu de s'acharner sur la version cassée.
+    retry:
+      limit: 2
+      refresh: true

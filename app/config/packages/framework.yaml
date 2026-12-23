@@ -21,3 +21,10 @@ framework:
     translator:
         default_path: '%kernel.project_dir%/translations'
         fallbacks: ['fr']
+
+when@test:
+    framework:
+        test: true
+        # Le client de test garde la session dans un fichier, pas dans un cookie.
+        session:
+            storage_factory_id: session.storage.factory.mock_file

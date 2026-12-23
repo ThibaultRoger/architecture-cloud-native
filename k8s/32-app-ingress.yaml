@@ -4,6 +4,11 @@ kind: Ingress
 metadata:
   name: produits
   namespace: produits
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    # ArgoCD attend qu'un ingress reçoive une adresse IP publique, ce qui
+    # n'arrive jamais sur ton PC : l'appli resterait « Progressing » pour rien.
+    argocd.argoproj.io/ignore-healthcheck: "true"
 spec:
   # « public » est la classe créée par l'addon ingress de MicroK8s. Elle existe
   # avec Traefik (1.35 et après) comme avec NGINX (avant 1.35).

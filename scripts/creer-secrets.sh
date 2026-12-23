@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Crée les Secrets du projet. À lancer une seule fois, avant MySQL.
+# Crée les Secrets du projet. À lancer une seule fois, avant « make argocd ».
+# Ils ne passent jamais par Git : ArgoCD ne les connaît pas et n'y touche pas.
 # Les mots de passe techniques sont tirés au hasard et ne quittent pas le cluster.
 set -euo pipefail
 
 KUBECTL="${KUBECTL:-microk8s kubectl}"
-IMAGE="${IMAGE:?Variable IMAGE absente, par exemple IMAGE=produits:0.1.0}"
+IMAGE="${IMAGE:?Variable IMAGE absente, par exemple IMAGE=produits:locale}"
 
 if $KUBECTL -n produits get secret mysql-secrets >/dev/null 2>&1; then
     echo "Les Secrets existent déjà : rien n'est modifié."

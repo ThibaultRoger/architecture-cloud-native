@@ -1,52 +1,61 @@
-# Raccourcis pour MicroK8s. Le README explique ce que fait chaque commande.
+# Raccourcis de l'étape 2. Le README explique ce que fait chaque commande.
+# On ne déploie plus d'ici : c'est « git push » qui livre, et ArgoCD qui applique.
 KUBECTL ?= microk8s kubectl
-# La version se lit dans le manifest, pour n'avoir qu'une seule vérité.
-VERSION := $(shell sed -n 's/^ *image: produits://p' k8s/30-app-deployment.yaml)
-IMAGE := produits:$(VERSION)
+IMAGE := produits:locale
+TEST := docker compose -f compose.test.yaml
+# Doit suivre la version de Kubernetes du cluster.
+KUBECONFORM := ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.35.0
 
 export KUBECTL IMAGE
 
-.PHONY: help up image import namespace secrets mysql migrate app version status logs clean
+# Dans « a | b », une erreur de a doit aussi arrêter make.
+SHELL := bash
+.SHELLFLAGS := -o pipefail -c
+
+.PHONY: help test image manifests verifier namespace secrets argocd sync status logs argocd-ui clean
 
 help: ## Affiche cette aide
-	@grep -hE '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
 
-up: image import namespace secrets mysql migrate app ## Construit et déploie tout, dans l'ordre
+test: ## Lance les tests, avec une vraie base MySQL
+	$(TEST) run --build --rm tests; code=$$?; $(TEST) down --volumes; exit $$code
 
-image: ## Construit l'image Docker
+image: ## Construit l'image et vérifie qu'elle démarre
 	docker build -t $(IMAGE) app
+	./scripts/tester-image.sh $(IMAGE)
 
-import: ## Copie l'image dans MicroK8s
-	docker save $(IMAGE) | microk8s ctr image import -
+manifests: ## Affiche ce qu'ArgoCD va appliquer
+	@$(KUBECTL) kustomize k8s
 
-namespace: ## Crée le namespace
+verifier: ## Vérifie les manifests
+	$(KUBECTL) kustomize k8s | docker run --rm -i $(KUBECONFORM)
+
+namespace: ## Crée le namespace (une seule fois)
 	$(KUBECTL) apply -f k8s/00-namespace.yaml
 
-secrets: ## Crée les mots de passe (une seule fois)
+secrets: image ## Crée les mots de passe (une seule fois)
 	./scripts/creer-secrets.sh
 
-mysql: ## Déploie MySQL et attend qu'il soit prêt
-	$(KUBECTL) apply -f k8s/10-configmap.yaml -f k8s/20-mysql.yaml
-	$(KUBECTL) -n produits rollout status statefulset/mysql --timeout=6m
+argocd: ## Confie le projet à ArgoCD (une seule fois)
+	$(KUBECTL) apply -f argocd/application.yaml
 
-migrate: ## Met à jour le schéma de la base
-	$(KUBECTL) -n produits delete job produits-migration --ignore-not-found
-	$(KUBECTL) apply -f k8s/migration/job.yaml
-	$(KUBECTL) -n produits wait --for=condition=complete job/produits-migration --timeout=5m
+sync: ## Demande à ArgoCD de relire Git tout de suite
+	$(KUBECTL) -n argocd annotate application produits argocd.argoproj.io/refresh=normal --overwrite
 
-app: ## Déploie l'appli et attend la fin de la mise à jour
-	$(KUBECTL) apply -f k8s/
-	$(KUBECTL) -n produits rollout status deployment/produits --timeout=3m
-
-version: ## Change la version dans les manifests : make version V=0.2.0
-	@test -n "$(V)" || { echo "Indique la version : make version V=0.2.0"; exit 1; }
-	sed -i -e 's/produits:$(VERSION)$$/produits:$(V)/' -e 's/value: "$(VERSION)"/value: "$(V)"/' k8s/30-app-deployment.yaml k8s/migration/job.yaml
-
-status: ## Montre l'état du projet
+status: ## Montre l'état vu par ArgoCD, puis celui du projet
+	$(KUBECTL) -n argocd get application produits
 	$(KUBECTL) -n produits get pods,services,ingress,jobs,pvc
 
-logs: ## Suit les logs des deux pods de l'appli
+logs: ## Suit les logs des pods de l'appli
 	$(KUBECTL) -n produits logs -l app=produits -f --prefix --tail=20
 
+argocd-ui: ## Ouvre l'accès à l'interface d'ArgoCD, sur https://localhost:8443
+	$(KUBECTL) -n argocd port-forward service/argocd-server 8443:443
+
+# L'Application d'abord : sinon ArgoCD recrée aussitôt ce qu'on supprime.
+# Puis le verrou qu'ArgoCD a pu laisser sur la migration, s'il a été interrompu :
+# avec lui, le namespace resterait bloqué en « Terminating ».
 clean: ## Supprime tout, données MySQL comprises
+	$(KUBECTL) -n argocd delete application produits --ignore-not-found
+	@$(KUBECTL) -n produits patch job produits-migration --type=merge -p '{"metadata":{"finalizers":null}}' 2>/dev/null || true
 	$(KUBECTL) delete namespace produits
