@@ -6,12 +6,12 @@
 
 ## L’essentiel
 
-L’étape 1 sur 5 est terminée : l’appli Symfony et sa base MySQL tournent sur MicroK8s, sur le PC de Thibault. L’étape 2 est prête à être lancée : un `git push` suffira pour livrer, grâce à GitHub Actions et ArgoCD.
+L’étape 1 sur 5 est terminée : l’appli Symfony et sa base MySQL tournent sur MicroK8s, sur le PC de Thibault. L’étape 2 fonctionne : un `git push` suffit pour livrer, grâce à GitHub Actions et ArgoCD.
 
 - **But** : apprendre l’architecture cloud native et Kubernetes, en commençant avec MicroK8s sur un PC Ubuntu.
 - **Appli** : des utilisateurs se connectent, saisissent des produits dans un formulaire et consultent la liste.
 - **Demandé par Thibault** : PHP, MySQL, un dump quotidien vers un bucket S3, le code sur GitHub, Keycloak pour les identités et Dagster pour les jobs. Les autres choix de cette note sont des recommandations de Claude.
-- **Prochaine action** : suivre « Passer de l’étape 1 à l’étape 2 » dans le README, puis faire les exercices 2 et 3.
+- **Prochaine action** : faire les exercices du README, surtout le 2, le 3 et le 5, puis préparer l’étape 3.
 
 ## Cloud native : la définition à retenir
 
@@ -101,11 +101,11 @@ Pour une mise en production plus tard, garder MySQL en service managé, hors du 
 
 L’appli et MySQL ont été déployées à la main sur MicroK8s 1.35.6, avec les images officielles, puis une version 0.2.0 a été livrée. Le détail est dans la note archivée, et le code sur la branche Git `etape-1`.
 
-## Étape 2 : prête à lancer
+## Étape 2 : en service
 
 Le dépôt contient maintenant des tests, deux workflows GitHub Actions, une `Application` ArgoCD et un README avec cinq exercices.
 
-**Vérifié** sur le PC, puis sur un cluster k3s jetable avec ArgoCD 3.4.5, la même version que dans MicroK8s :
+**Vérifié avant la mise en service**, sur le PC puis sur un cluster k3s jetable avec ArgoCD 3.4.5, la même version que dans MicroK8s :
 
 - Cinq tests, qui échouent bien quand on casse la sonde ou le contrôle des doublons.
 - La reprise par ArgoCD d’une étape 1 déjà déployée : même pod MySQL, données intactes.
@@ -114,10 +114,11 @@ Le dépôt contient maintenant des tests, deux workflows GitHub Actions, une `Ap
 - Une migration cassée bloquée pendant que l’ancienne version sert toujours, puis un correctif déployé en 30 secondes.
 - Une installation à partir de rien en 20 secondes, images déjà téléchargées.
 
-**Pas encore vérifié** :
+**Vérifié ensuite en vrai**, avec GitHub, GHCR et MicroK8s :
 
-- L’exécution des workflows sur GitHub et la publication sur GHCR.
-- La reprise par ArgoCD sur MicroK8s.
+- Les deux workflows réussissent, et l’image est publique sur GHCR.
+- ArgoCD a repris l’étape 1 sur MicroK8s, sans toucher au pod MySQL.
+- Une modification de titre a été livrée par un simple `git push`.
 
 ## La feuille de route en cinq étapes
 
@@ -135,6 +136,8 @@ Les premiers viennent de l’étape 2, les suivants attendent aux étapes 3 et 4
 
 **GitOps et ArgoCD**
 
+- ArgoCD ne lit que les dépôts Git au format SHA-1. Un dépôt GitHub créé en SHA-256 reste `Unknown`, et il faut le [recréer](https://github.com/argoproj/argo-cd/issues/19462).
+- La synchronisation est automatique, mais pas immédiate : ArgoCD relit Git toutes les 3 à 4 minutes.
 - Un Job créé à la main sous le même nom que la migration est pris pour un intrus : ArgoCD le supprime et saute la première migration. Il faut donc le supprimer avant.
 - Pendant une migration, l’ancienne version de l’appli tourne encore. Une migration doit donc rester compatible avec elle : ajouter une colonne d’abord, supprimer l’ancienne à la livraison suivante.
 - Revenir en arrière avec `git revert` ramène l’ancienne appli, pas l’ancien schéma de la base.

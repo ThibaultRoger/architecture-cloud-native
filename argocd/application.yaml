@@ -1,7 +1,7 @@
 # Le contrat entre Git et le cluster : « le dossier k8s de la branche etape-2
 # décrit le namespace produits ». À appliquer une seule fois, avec « make argocd ».
 #
-# ArgoCD vient lire le dépôt toutes les 3 minutes au plus. C'est lui qui appelle
+# ArgoCD vient lire le dépôt toutes les 3 minutes environ. C'est lui qui appelle
 # GitHub, jamais l'inverse : ton PC n'a pas besoin d'être exposé sur Internet.
 apiVersion: argoproj.io/v1alpha1
 kind: Application

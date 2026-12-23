@@ -38,7 +38,7 @@ argocd/application.yaml          Le lien entre le dépôt et le cluster
 
 ## Passer de l'étape 1 à l'étape 2
 
-Il faut MicroK8s démarré, l'étape 1 déployée et ArgoCD installé dans le cluster. Tes produits et tes mots de passe sont conservés.
+Il faut MicroK8s démarré, l'étape 1 déployée, ArgoCD installé dans le cluster et un dépôt GitHub au format SHA-1, celui par défaut (`git rev-parse --show-object-format` pour vérifier). Tes produits et tes mots de passe sont conservés.
 
 **1. Vérifie tout sur ton PC**
 
@@ -97,7 +97,16 @@ make test
 git commit -am "feat: …" && git push
 ```
 
-ArgoCD relit Git toutes les 3 minutes au plus. `make sync` lui demande de le faire tout de suite.
+Compte jusqu'à 6 minutes entre ton push et la nouvelle version, sans rien faire : environ 2 minutes pour GitHub Actions, 3 à 4 au plus avant qu'ArgoCD relise Git, puis le déploiement. `make sync` évite l'attente du milieu.
+
+Pour savoir qui a lancé chaque déploiement :
+
+```bash
+kubectl -n argocd get application produits \
+  -o jsonpath='{range .status.history[*]}{.deployedAt}{" "}{.revision}{" "}{.initiatedBy}{"\n"}{end}'
+```
+
+`"automated":true` désigne ArgoCD, `"username":"admin"` désigne un clic sur *Sync*.
 
 ## Les branches
 
@@ -202,7 +211,8 @@ kubectl -n produits logs job/produits-migration            # Et la migration ?
 | `git push` est refusé (`fetch first`) | GitHub Actions a écrit une version entre-temps : `git pull --rebase`, puis `git push`. |
 | `ImagePullBackOff` avec `unauthorized` ou `denied` | L'image est encore privée : étape 3 ci-dessus. |
 | `ImagePullBackOff` avec `not found` | La version est encore `pas-encore-publiee` : attends la fin de GitHub Actions, puis `make sync`. |
-| La nouvelle version n'arrive pas | Vérifie que GitHub Actions a fini, puis `make sync`. |
+| La nouvelle version n'arrive pas | Vérifie que GitHub Actions a fini, puis patiente 4 minutes ou lance `make sync`. |
+| ArgoCD affiche `Unknown` avec `failed to list refs` et `object-format=sha256` | Le dépôt GitHub a été créé en SHA-256, qu'ArgoCD ne sait pas lire. Il faut le recréer en SHA-1 : GitHub ne permet pas de convertir un dépôt. |
 | ArgoCD reste en échec après une migration cassée | Pousse un correctif : ArgoCD relit Git à chaque nouvel essai. |
 | `CreateContainerConfigError` | Les Secrets manquent : `make secrets`. |
 | Tous les pods redémarrent d'un coup | MicroK8s redémarre quand les adresses IP du PC changent, par exemple quand un `docker compose up` ou `down` d'un autre projet crée ou supprime un réseau. Tout revient seul en une minute environ. |
