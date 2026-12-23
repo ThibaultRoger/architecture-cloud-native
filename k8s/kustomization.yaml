@@ -20,4 +20,4 @@ images:
   - name: produits
     newName: ghcr.io/thibaultroger/architecture-cloud-native/produits
     # Écrit par GitHub Actions à chaque livraison. Ne le modifie pas à la main.
-    newTag: sha-90dbe9a
+    newTag: sha-1f3899f
