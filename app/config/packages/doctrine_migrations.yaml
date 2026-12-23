@@ -1,0 +1,6 @@
+doctrine_migrations:
+    migrations_paths:
+        'DoctrineMigrations': '%kernel.project_dir%/migrations'
+    # MySQL valide chaque ALTER ou CREATE immédiatement : une transaction
+    # donnerait une fausse impression de retour arrière possible.
+    transactional: false

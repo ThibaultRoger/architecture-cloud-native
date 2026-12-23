@@ -1,0 +1,113 @@
+# Service « headless » (clusterIP: None) : pas de répartition de charge, le nom
+# DNS « mysql » pointe directement sur le pod de la base.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: produits
+  labels:
+    app: mysql
+spec:
+  clusterIP: None
+  selector:
+    app: mysql
+  ports:
+    - name: mysql
+      port: 3306
+---
+# StatefulSet plutôt que Deployment : le pod garde un nom stable (mysql-0) et
+# retrouve toujours le même disque après un redémarrage.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: produits
+spec:
+  serviceName: mysql
+  # Une seule instance. Passer à 2 donnerait deux bases indépendantes, pas une
+  # base répliquée : la réplication demande un opérateur ou un service managé.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Laisse à MySQL le temps d'écrire ses données avant l'arrêt.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        # 999 est l'utilisateur « mysql » de l'image officielle.
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mysql
+          image: mysql:8.4
+          ports:
+            - name: mysql
+              containerPort: 3306
+          envFrom:
+            - configMapRef:
+                name: mysql-config
+          env:
+            # Lues uniquement au tout premier démarrage, quand le disque est
+            # vide. Changer le Secret ensuite ne change pas le mot de passe.
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secrets
+                  key: root-password
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secrets
+                  key: password
+          # Laisse jusqu'à 5 minutes au premier démarrage, qui crée la base.
+          # Les deux autres sondes ne commencent qu'après.
+          startupProbe:
+            exec:
+              command: ["mysqladmin", "ping", "-h", "127.0.0.1"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["mysqladmin", "ping", "-h", "127.0.0.1"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["mysqladmin", "ping", "-h", "127.0.0.1"]
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+  # Demande un disque au cluster. MicroK8s le crée sur ton PC grâce à l'addon
+  # hostpath-storage ; sur AKS, le même texte créerait un disque Azure.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi

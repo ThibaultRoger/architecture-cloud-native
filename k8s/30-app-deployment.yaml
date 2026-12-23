@@ -1,0 +1,112 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: produits
+  namespace: produits
+  labels:
+    app: produits
+spec:
+  replicas: 2
+  # Mise à jour sans coupure : un nouveau pod doit être prêt avant qu'un ancien
+  # ne parte.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: produits
+  template:
+    metadata:
+      labels:
+        app: produits
+    spec:
+      # L'appli ne parle pas à l'API Kubernetes : pas de jeton dans le pod.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: php
+          image: produits:0.1.0
+          # L'image est importée à la main dans MicroK8s à cette étape :
+          # Kubernetes ne doit pas aller la chercher sur Docker Hub.
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: mysql-config
+          env:
+            - name: APP_VERSION
+              value: "0.1.0"
+            # Le nom du pod, fourni par Kubernetes et affiché en bas de page.
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: produits-secrets
+                  key: app-secret
+            - name: DEMO_PASSWORD_HASH
+              valueFrom:
+                secretKeyRef:
+                  name: produits-secrets
+                  key: demo-password-hash
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secrets
+                  key: password
+            # Assemblée par Kubernetes à partir des variables ci-dessus.
+            # « mysql » est le nom du Service.
+            - name: DATABASE_URL
+              value: "mysql://$(MYSQL_USER):$(MYSQL_PASSWORD)@mysql:3306/$(MYSQL_DATABASE)?charset=utf8mb4"
+          # Prêt à recevoir du trafic ? Vérifie aussi la base. En cas d'échec,
+          # le pod sort du Service mais n'est pas redémarré.
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          # Vivant ? Ne vérifie que PHP. En cas d'échec, le conteneur redémarre.
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          # Avant l'arrêt, attend que l'ingress cesse d'envoyer des requêtes ici.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          resources:
+            # Ce que le pod réserve sur la machine.
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            # Au-delà, le conteneur est tué puis redémarré (OOMKilled).
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Seul endroit où le conteneur peut écrire, effacé avec le pod.
+        - name: tmp
+          emptyDir: {}

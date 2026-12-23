@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Produits{% endblock %}</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <header>
+        <a class="brand" href="{{ path('product_index') }}">Produits</a>
+        {% if app.user %}
+            <nav>
+                <a href="{{ path('product_new') }}">Ajouter un produit</a>
+                <span>{{ app.user.userIdentifier }}</span>
+                <a href="{{ logout_path('main') }}">Se déconnecter</a>
+            </nav>
+        {% endif %}
+    </header>
+
+    <main>
+        {% if app.user %}
+            {% for message in app.flashes('success') %}
+                <p class="flash" role="status">{{ message }}</p>
+            {% endfor %}
+        {% endif %}
+        {% block body %}{% endblock %}
+    </main>
+
+    <footer>
+        Page servie par <code>{{ pod_name }}</code>, version <code>{{ app_version }}</code>
+    </footer>
+</body>
+</html>

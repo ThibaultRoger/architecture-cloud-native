@@ -1,0 +1,10 @@
+# Les logs partent sur la sortie d'erreur, en JSON. Kubernetes les récupère
+# (kubectl logs), et aucun fichier ne grossit dans le conteneur.
+monolog:
+    handlers:
+        stderr:
+            type: stream
+            path: php://stderr
+            level: notice
+            formatter: monolog.formatter.json
+            channels: ['!event', '!doctrine']

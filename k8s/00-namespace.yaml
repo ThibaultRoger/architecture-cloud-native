@@ -1,0 +1,9 @@
+# Un namespace isole les objets d'un projet : mêmes noms possibles ailleurs,
+# et tout se supprime d'un coup avec « kubectl delete namespace produits ».
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: produits
+  labels:
+    # Kubernetes refuse ici les pods trop permissifs (root, privilèges, etc.).
+    pod-security.kubernetes.io/enforce: restricted

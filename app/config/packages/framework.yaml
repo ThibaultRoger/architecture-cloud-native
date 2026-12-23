@@ -1,0 +1,23 @@
+framework:
+    secret: '%env(APP_SECRET)%'
+    default_locale: fr
+    http_method_override: false
+    handle_all_throwables: true
+    php_errors:
+        log: true
+
+    # L'appli est derrière l'ingress : on fait confiance à ses en-têtes pour
+    # connaître l'adresse du client et le protocole (http ou https) d'origine.
+    trusted_proxies: 'private_ranges'
+    trusted_headers: ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port']
+
+    session:
+        handler_id: Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler
+        cookie_secure: auto
+        cookie_samesite: lax
+
+    form:
+        csrf_protection: true
+    translator:
+        default_path: '%kernel.project_dir%/translations'
+        fallbacks: ['fr']

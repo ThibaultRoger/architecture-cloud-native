@@ -1,0 +1,45 @@
+# FrankenPHP : le serveur web (Caddy) et PHP dans un seul processus.
+{
+	# Le TLS s'arrête à l'ingress ; ici, on ne parle que HTTP dans le cluster.
+	auto_https off
+	# Ni API d'administration, ni configuration écrite sur le disque.
+	admin off
+	persist_config off
+
+	# À l'arrêt du pod, laisse 20 s aux requêtes en cours pour se terminer.
+	grace_period 20s
+
+	servers {
+		trusted_proxies static private_ranges
+		# HTTP/2 et HTTP/3 demandent du TLS : c'est l'affaire de l'ingress.
+		protocols h1
+	}
+
+	log {
+		output stderr
+		format json
+		level WARN
+	}
+
+	frankenphp
+}
+
+:8080 {
+	root /app/public
+	encode zstd gzip
+
+	# Journal d'accès, sans les sondes de Kubernetes qui le noieraient.
+	log access {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	log_skip /health/*
+
+	php_server
+}

@@ -1,0 +1,21 @@
+# La porte d'entrée depuis ton navigateur : http://produits.test va au Service.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: produits
+  namespace: produits
+spec:
+  # « public » est la classe créée par l'addon ingress de MicroK8s. Elle existe
+  # avec Traefik (1.35 et après) comme avec NGINX (avant 1.35).
+  ingressClassName: public
+  rules:
+    - host: produits.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: produits
+                port:
+                  name: http

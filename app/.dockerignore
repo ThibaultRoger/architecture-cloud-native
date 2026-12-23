@@ -1,0 +1,6 @@
+.env*
+.git
+Dockerfile
+.dockerignore
+var/
+vendor/

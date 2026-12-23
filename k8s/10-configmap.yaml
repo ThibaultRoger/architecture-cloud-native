@@ -1,0 +1,10 @@
+# La configuration non secrète. Les mots de passe sont dans des Secrets,
+# créés par scripts/creer-secrets.sh et jamais versionnés.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-config
+  namespace: produits
+data:
+  MYSQL_DATABASE: produits
+  MYSQL_USER: produits

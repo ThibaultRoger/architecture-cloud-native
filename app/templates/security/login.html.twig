@@ -1,0 +1,23 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Connexion{% endblock %}
+
+{% block body %}
+    <h1>Connexion</h1>
+
+    <form class="card" method="post">
+        {% if error %}
+            <p class="error" role="alert">{{ error.messageKey|trans(error.messageData, 'security') }}</p>
+        {% endif %}
+        <div>
+            <label for="username">Identifiant</label>
+            <input id="username" name="_username" value="{{ last_username }}" autocomplete="username" required autofocus>
+        </div>
+        <div>
+            <label for="password">Mot de passe</label>
+            <input id="password" name="_password" type="password" autocomplete="current-password" required>
+        </div>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token('authenticate') }}">
+        <button type="submit">Se connecter</button>
+    </form>
+{% endblock %}

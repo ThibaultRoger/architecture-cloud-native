@@ -1,0 +1,72 @@
+# Un Job lance un pod jusqu'à ce que sa tâche réussisse, puis s'arrête.
+#
+# Pourquoi pas au démarrage de l'appli ? Avec deux pods, les migrations se
+# lanceraient deux fois en même temps.
+#
+# Ce fichier est dans un sous-dossier, car un Job terminé ne se modifie pas : on
+# le supprime et on le recrée à chaque version (voir « make migrate »).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: produits-migration
+  namespace: produits
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: produits-migration
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migration
+          # Toujours la même image que l'appli : le code et son schéma vont ensemble.
+          image: produits:0.1.0
+          imagePullPolicy: Never
+          args: ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction", "--allow-no-migration"]
+          envFrom:
+            - configMapRef:
+                name: mysql-config
+          env:
+            - name: APP_VERSION
+              value: "0.1.0"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: produits-secrets
+                  key: app-secret
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secrets
+                  key: password
+            - name: DATABASE_URL
+              value: "mysql://$(MYSQL_USER):$(MYSQL_PASSWORD)@mysql:3306/$(MYSQL_DATABASE)?charset=utf8mb4"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

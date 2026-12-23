@@ -1,0 +1,16 @@
+# Une adresse stable devant des pods qui vont et viennent. Le Service envoie le
+# trafic à tous les pods prêts qui portent l'étiquette « app: produits ».
+apiVersion: v1
+kind: Service
+metadata:
+  name: produits
+  namespace: produits
+  labels:
+    app: produits
+spec:
+  selector:
+    app: produits
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

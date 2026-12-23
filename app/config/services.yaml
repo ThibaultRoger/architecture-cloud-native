@@ -1,0 +1,17 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    App\:
+        resource: '../src/'
+        exclude:
+            - '../src/Entity/'
+            - '../src/Form/ProductInput.php'
+            - '../src/Kernel.php'
+
+    # Les sessions vivent dans MySQL, pas sur le disque du conteneur : deux pods
+    # partagent les mêmes, et un redéploiement ne déconnecte personne.
+    Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler:
+        arguments:
+            - '%env(DATABASE_URL)%'
