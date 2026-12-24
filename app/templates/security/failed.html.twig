@@ -1,0 +1,12 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Connexion impossible{% endblock %}
+
+{% block body %}
+    <h1>Connexion impossible</h1>
+
+    <p>La connexion n'a pas abouti. <a href="{{ path('_oidc_login_start_main') }}">Réessaie</a>.</p>
+    {% if error %}
+        <p class="error" role="alert">{{ error.messageKey|trans(error.messageData, 'security') }}</p>
+    {% endif %}
+{% endblock %}

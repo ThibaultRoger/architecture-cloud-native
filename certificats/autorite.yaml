@@ -1,0 +1,49 @@
+# 1. Un émetteur qui signe un certificat avec sa propre clé : le point de départ.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: auto-signe
+spec:
+  selfSigned: {}
+---
+# 2. Notre autorité. C'est elle que ton navigateur devra accepter.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ca-locale
+  namespace: cert-manager
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  isCA: true
+  commonName: Autorité locale produits.test
+  secretName: ca-locale
+  duration: 43800h # 5 ans
+  # Garde la même clé au renouvellement : sinon, il faudrait réinstaller
+  # l'autorité dans le navigateur.
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Never
+  # Elle ne vaut que pour nos noms. Si sa clé était volée, elle ne permettrait
+  # pas d'imiter ta banque.
+  nameConstraints:
+    critical: true
+    permitted:
+      dnsDomains:
+        - produits.test
+        - svc
+  issuerRef:
+    kind: ClusterIssuer
+    name: auto-signe
+---
+# 3. L'émetteur que les autres dossiers utilisent.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: ca-locale
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  ca:
+    secretName: ca-locale

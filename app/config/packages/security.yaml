@@ -1,16 +1,9 @@
 security:
-    password_hashers:
-        Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: auto
-
     providers:
-        # Provisoire : deux comptes de démonstration qui partagent un mot de
-        # passe, dont l'empreinte vient d'un Secret. Keycloak les remplace à
-        # l'étape 3, sans rien à migrer dans la base.
-        demo_users:
-            memory:
-                users:
-                    alice: { password: '%env(DEMO_PASSWORD_HASH)%', roles: ['ROLE_USER'] }
-                    bob: { password: '%env(DEMO_PASSWORD_HASH)%', roles: ['ROLE_USER'] }
+        # Les comptes vivent dans Keycloak. L'appli n'en garde aucune copie : elle
+        # lit l'identité reçue à la connexion et la conserve dans la session.
+        keycloak:
+            oidc: ~
 
     firewalls:
         # Les sondes de Kubernetes ne se connectent pas et n'ouvrent pas de session.
@@ -19,23 +12,31 @@ security:
             security: false
         main:
             lazy: true
-            provider: demo_users
-            form_login:
-                login_path: app_login
-                check_path: app_login
-                enable_csrf: true
-                default_target_path: product_index
+            provider: keycloak
+            # Un visiteur non connecté est envoyé vers Keycloak, qui le renvoie sur
+            # /oidc/callback avec un code. L'appli échange ce code contre l'identité.
+            oidc_login:
+                # L'adresse de Keycloak vue par le navigateur.
+                provider_uri: '%env(OIDC_PROVIDER_URI)%'
+                # La même chose vue de l'intérieur du cluster : l'appli parle à
+                # Keycloak directement, sans repasser par l'ingress.
+                discovery_uri: '%env(OIDC_DISCOVERY_URI)%'
+                http_client: keycloak.client
+                client_id: '%env(OIDC_CLIENT_ID)%'
+                client_authentication:
+                    client_secret_basic: '%env(OIDC_CLIENT_SECRET)%'
+                scope: [openid, profile, email]
+                # Le nom d'utilisateur (« alice »), déjà présent dans la colonne
+                # created_by. Il est unique dans Keycloak et ne peut pas changer.
+                user_identifier_claim: preferred_username
+                failure_path: login_failed
+                # Se déconnecter ferme aussi la session dans Keycloak.
+                enable_end_session: true
+                post_logout_redirect_path: product_index
             logout:
                 path: /deconnexion
-                target: app_login
 
     access_control:
-        - { path: ^/connexion$, roles: PUBLIC_ACCESS }
+        - { path: ^/connexion-impossible$, roles: PUBLIC_ACCESS }
+        - { path: ^/oidc/, roles: PUBLIC_ACCESS }
         - { path: ^/, roles: ROLE_USER }
-
-when@test:
-    security:
-        # En test, DEMO_PASSWORD_HASH contient le mot de passe en clair : rapide,
-        # et sans empreinte à recopier.
-        password_hashers:
-            Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: plaintext

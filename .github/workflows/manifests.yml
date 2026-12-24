@@ -7,6 +7,9 @@ on:
     branches: ["etape-*"]
     paths: &chemins
       - k8s/**
+      - keycloak/**
+      - certificats/**
+      - Makefile
       - .github/workflows/manifests.yml
   pull_request:
     paths: *chemins

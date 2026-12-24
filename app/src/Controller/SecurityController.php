@@ -10,17 +10,16 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Authentication\AuthenticationUtils;
 
 /**
- * Provisoire : ce contrôleur et son formulaire disparaissent à l'étape 3,
- * quand Keycloak prend en charge la connexion.
+ * Plus de formulaire ici : Keycloak demande le mot de passe, l'appli ne le voit
+ * jamais. Il ne reste qu'une page pour les connexions qui échouent.
  */
 final class SecurityController extends AbstractController
 {
-    #[Route('/connexion', name: 'app_login', methods: ['GET', 'POST'])]
-    public function login(AuthenticationUtils $authentication): Response
+    #[Route('/connexion-impossible', name: 'login_failed', methods: ['GET'])]
+    public function failed(AuthenticationUtils $authentication): Response
     {
-        return $this->render('security/login.html.twig', [
-            'last_username' => $authentication->getLastUsername(),
+        return $this->render('security/failed.html.twig', [
             'error' => $authentication->getLastAuthenticationError(),
-        ]);
+        ], new Response(status: Response::HTTP_UNAUTHORIZED));
     }
 }

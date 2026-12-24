@@ -57,11 +57,22 @@ spec:
                 secretKeyRef:
                   name: produits-secrets
                   key: app-secret
-            - name: DEMO_PASSWORD_HASH
+            # Keycloak, vu par le navigateur puis vu par l'appli.
+            - name: OIDC_PROVIDER_URI
+              value: https://auth.produits.test/realms/produits
+            - name: OIDC_DISCOVERY_URI
+              value: https://keycloak-service.keycloak.svc:8443/realms/produits/.well-known/openid-configuration
+            - name: OIDC_CLIENT_ID
+              value: produits-web
+            # Le même secret que dans le namespace keycloak : un Secret ne se
+            # partage pas d'un namespace à l'autre.
+            - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: produits-secrets
-                  key: demo-password-hash
+                  name: produits-oidc
+                  key: client-secret
+            - name: OIDC_CA_FILE
+              value: /etc/ca-locale/ca.crt
             - name: MYSQL_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -108,7 +119,17 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: ca-locale
+              mountPath: /etc/ca-locale
+              readOnly: true
       volumes:
         # Seul endroit où le conteneur peut écrire, effacé avec le pod.
         - name: tmp
           emptyDir: {}
+        # Seulement le certificat public de l'autorité, pas la clé privée du site.
+        - name: ca-locale
+          secret:
+            secretName: produits-tls
+            items:
+              - key: ca.crt
+                path: ca.crt

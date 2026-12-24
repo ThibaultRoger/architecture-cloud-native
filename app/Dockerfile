@@ -80,8 +80,10 @@ ENV APP_ENV=prod \
 # .env.local.php remplace le fichier .env, absent de l'image. Les valeurs « build »
 # ne servent qu'à préchauffer le cache : elles ne sont pas conservées dans l'image.
 RUN echo "<?php return ['APP_ENV' => 'prod'];" > .env.local.php \
-    && APP_SECRET=build APP_VERSION=build POD_NAME=build DEMO_PASSWORD_HASH=build \
+    && APP_SECRET=build APP_VERSION=build POD_NAME=build \
        DATABASE_URL=mysql://build:build@build/build \
+       OIDC_PROVIDER_URI=https://build OIDC_DISCOVERY_URI=https://build \
+       OIDC_CLIENT_ID=build OIDC_CLIENT_SECRET=build OIDC_CA_FILE=/build \
        php bin/console cache:warmup \
     && rm -rf /tmp/cache
 

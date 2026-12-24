@@ -1,0 +1,70 @@
+# Ce n'est pas un Deployment : on décrit « un Keycloak », et l'opérateur crée les
+# pods, le Service, les sondes et les mises à jour à notre place.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  instances: 1
+  db:
+    vendor: postgres
+    host: postgres
+    database: keycloak
+    usernameSecret:
+      name: keycloak-db
+      key: username
+    passwordSecret:
+      name: keycloak-db
+      key: password
+  hostname:
+    # L'adresse publique, écrite dans tous les jetons.
+    hostname: https://auth.produits.test
+    # Les échanges entre l'appli et Keycloak passent par l'adresse interne.
+    backchannelDynamic: true
+  http:
+    # HTTP pour l'ingress, qui s'occupe du HTTPS côté navigateur.
+    httpEnabled: true
+    # HTTPS pour l'appli, qui parle directement à Keycloak.
+    tlsSecret: keycloak-tls
+  proxy:
+    headers: xforwarded
+  # Écrit à part, dans 31-ingress.yaml.
+  ingress:
+    enabled: false
+  # Qui peut appeler quoi. Sans cela, n'importe quel pod pourrait se faire passer
+  # pour l'ingress.
+  networkPolicy:
+    enabled: true
+    http:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress
+    https:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: produits
+  # Par défaut, l'opérateur réserve 1700 Mi : beaucoup pour un PC.
+  resources:
+    requests:
+      cpu: 200m
+      memory: 768Mi
+    limits:
+      memory: 1Gi
+  # Complète les pods créés par l'opérateur : sans cela, notre namespace
+  # « restricted » les refuse. « unsupported » veut dire que Keycloak ne garantit
+  # pas cette option d'une version à l'autre : à vérifier à chaque mise à jour.
+  unsupported:
+    podTemplate:
+      spec:
+        securityContext:
+          runAsNonRoot: true
+          seccompProfile:
+            type: RuntimeDefault
+        containers:
+          - securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]

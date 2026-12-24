@@ -1,0 +1,10 @@
+# Le HTTPS du projet. Appliqué par ArgoCD (voir argocd/certificats.yaml).
+#
+# En ligne, Let's Encrypt signerait nos certificats. Il ne peut pas vérifier un
+# nom comme « produits.test », qui n'existe que sur ton PC : on crée donc notre
+# propre autorité. En production, seul le dernier émetteur changerait.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - autorite.yaml

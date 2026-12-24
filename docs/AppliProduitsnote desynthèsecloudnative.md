@@ -1,17 +1,17 @@
 # Appli Produits : note de synthèse cloud native
 
-23 déc. 2026 · @Thibault
+24 déc. 2026 · @Thibault
 
-> Étape en cours : **2, GitOps**. La note de l’étape 1 est archivée à côté de celle-ci, avec le suffixe `-etape-1`.
+> Étape en cours : **3, Keycloak et HTTPS**. Les notes des étapes 1 et 2 sont archivées à côté de celle-ci, avec les suffixes `-etape-1` et `-etape-2`.
 
 ## L’essentiel
 
-L’étape 1 sur 5 est terminée : l’appli Symfony et sa base MySQL tournent sur MicroK8s, sur le PC de Thibault. L’étape 2 fonctionne : un `git push` suffit pour livrer, grâce à GitHub Actions et ArgoCD.
+Les étapes 1 et 2 sur 5 sont terminées : l’appli Symfony et MySQL tournent sur MicroK8s, sur le PC de Thibault, et un `git push` suffit pour livrer. L’étape 3 est écrite et testée sur un cluster jetable, mais pas encore en service : Keycloak gère les comptes, et tout passe en HTTPS.
 
 - **But** : apprendre l’architecture cloud native et Kubernetes, en commençant avec MicroK8s sur un PC Ubuntu.
 - **Appli** : des utilisateurs se connectent, saisissent des produits dans un formulaire et consultent la liste.
 - **Demandé par Thibault** : PHP, MySQL, un dump quotidien vers un bucket S3, le code sur GitHub, Keycloak pour les identités et Dagster pour les jobs. Les autres choix de cette note sont des recommandations de Claude.
-- **Prochaine action** : faire les exercices du README, surtout le 2, le 3 et le 5, puis préparer l’étape 3.
+- **Prochaine action** : suivre le README pour passer de l’étape 2 à l’étape 3, puis faire les exercices 3, 4 et 7.
 
 ## Cloud native : la définition à retenir
 
@@ -21,7 +21,7 @@ Une application cloud native est conçue pour exploiter l’élasticité, l’au
 | --- | --- | --- |
 | Conteneurs | Le même paquet, du poste de dev à la prod | Une image FrankenPHP pour l’appli |
 | Orchestration | Kubernetes place, redémarre et multiplie les pods | MicroK8s, deux pods pour l’appli |
-| Services découplés | Des composants reliés par le réseau, remplaçables | Appli, base, identités et jobs séparés |
+| Services découplés | Des composants reliés par le réseau, remplaçables | Appli, bases, identités et jobs séparés |
 | Infrastructure déclarative | On décrit l’état voulu, sans rien patcher à la main | Manifests YAML dans Git, appliqués par ArgoCD |
 | CI/CD | Des livraisons petites, fréquentes et réversibles | GitHub Actions pour livrer, `git revert` pour revenir en arrière |
 | Observabilité | Logs, métriques et traces prévus dès le départ | Logs JSON et sondes de santé |
@@ -39,28 +39,32 @@ Le bon test : si une instance disparaît en pleine journée, le système se rép
 
 Tout tourne dans un seul cluster, sur le PC. L’appli ne garde rien sur son disque : les données vivent dans les bases et dans le bucket.
 
-*Diagram: L’étape 2 relie GitHub au cluster par ArgoCD (Architecture cible sur MicroK8s, par étape)*
+*Diagram: L’étape 3 ajoute Keycloak, sa base et les certificats (Architecture cible sur MicroK8s, par étape)*
 
 + Cluster MicroK8s
-  + Ingress Traefik · Porte d’entrée HTTP du cluster · Étape 1 (Livré à l’étape 1)
-  + ArgoCD · Applique le dépôt · Étape 2 (En cours)
-  + Keycloak · Comptes, connexion · Étape 3 (À venir, ou extérieur au cluster)
+  + Ingress Traefik · Porte d’entrée HTTPS du cluster · Étape 1 (Livré à l’étape 1)
+  + ArgoCD · Applique le dépôt · Étape 2 (Livré à l’étape 2)
+  + cert-manager · Crée et renouvelle les certificats · Étape 3 (En cours)
+  + Opérateur Keycloak · Installe et répare Keycloak · Étape 3 (En cours)
+  + Keycloak · Comptes, connexion · Étape 3 (En cours)
   + Appli PHP · Symfony, deux pods · Étape 1 (Livré à l’étape 1)
   + Dagster · Planifie les jobs · Étape 4 (À venir, ou extérieur au cluster)
   + PostgreSQL · Base de Dagster · Étape 4 (À venir, ou extérieur au cluster)
-  + PostgreSQL · Base de Keycloak · Étape 3 (À venir, ou extérieur au cluster)
+  + PostgreSQL · Base de Keycloak · Étape 3 (En cours)
   + MySQL · Produits, sessions · Étape 1 (Livré à l’étape 1)
   + Job de dump · Un pod par dump · Étape 4 (À venir, ou extérieur au cluster)
   + SeaweedFS · Bucket S3 local · Étape 4 (À venir, ou extérieur au cluster)
 + Navigateur · Les utilisateurs sur produits.test (À venir, ou extérieur au cluster)
-+ GitHub · Code et images · Étape 2 (En cours, extérieur au cluster)
++ GitHub · Code et images · Étape 2 (Livré à l’étape 2, extérieur au cluster)
 + Navigateur → Ingress Traefik
 + ArgoCD → GitHub (ArgoCD vient lire le dépôt)
-+ ArgoCD → Appli PHP et MySQL
++ ArgoCD → Appli PHP, MySQL, opérateur Keycloak et PostgreSQL
++ Opérateur Keycloak → Keycloak
++ cert-manager → Ingress Traefik et Keycloak (certificats)
 + Ingress Traefik → Keycloak
 + Ingress Traefik → Appli PHP
 + Ingress Traefik → Dagster
-+ Appli PHP → Keycloak
++ Appli PHP → Keycloak (en direct, sans repasser par l’ingress)
 + Dagster → PostgreSQL · Base de Dagster
 + Keycloak → PostgreSQL · Base de Keycloak
 + Appli PHP → MySQL
@@ -68,7 +72,7 @@ Tout tourne dans un seul cluster, sur le PC. L’appli ne garde rien sur son dis
 + MySQL → Job de dump
 + Job de dump → SeaweedFS
 
-Une visite entre par l’ingress et arrive sur l’un des deux pods de l’appli, qui délèguera la connexion à Keycloak. Chaque jour, Dagster lancera un job qui lit MySQL et dépose le dump dans le bucket.
+Une visite entre par l’ingress et arrive sur l’un des deux pods de l’appli. Si la personne n’est pas connectée, l’appli l’envoie chez Keycloak, qui la renvoie avec un code à usage unique. L’appli échange ce code contre l’identité, et ne voit jamais le mot de passe. Chaque jour, Dagster lancera un job qui lit MySQL et dépose le dump dans le bucket.
 
 Une livraison suit un autre chemin. Un `git push` déclenche GitHub Actions, qui teste, publie l’image et écrit sa version dans Git. ArgoCD lit ce changement et met le cluster à jour. GitHub n’a donc jamais accès au cluster.
 
@@ -92,6 +96,11 @@ Le fil conducteur : rester simple partout où la complexité n’apprend rien. K
 | Images | GHCR, en public | Le code est déjà public, et le cluster n’a besoin d’aucun mot de passe |
 | Bases de données | MySQL pour l’appli, PostgreSQL pour Keycloak et Dagster | Chaque service possède sa base |
 | Entrée du cluster | Traefik | C’est [l’ingress de MicroK8s depuis la version 1.35](https://canonical.com/microk8s/docs/addon-ingress) |
+| Installation de Keycloak | Son opérateur officiel, version 26.8.4 | On déclare « un Keycloak », l’opérateur crée et répare les pods |
+| Connexion dans l’appli | `oidc_login`, intégré à Symfony 8.2 | Aucune dépendance tierce à suivre |
+| Certificats | cert-manager, avec une autorité locale limitée à nos noms | Let’s Encrypt ne peut pas vérifier `produits.test` ; en production, seul l’émetteur changerait |
+| Identifiant des utilisateurs | Le nom d’utilisateur de Keycloak | Les produits déjà créés par alice restent à son nom |
+| Découpage dans ArgoCD | Une `Application` par dossier : `certificats`, `keycloak`, `produits` | Keycloak et l’appli évoluent à des rythmes différents |
 | S3 local | SeaweedFS | Le dépôt communautaire de MinIO est [archivé depuis avril 2026](https://contabo.com/blog/minio-alternatives/) |
 | Dump quotidien | Un Job planifié, hors de l’appli | Un cron dans le conteneur PHP se lancerait une fois par pod |
 
@@ -101,38 +110,44 @@ Pour une mise en production plus tard, garder MySQL en service managé, hors du 
 
 L’appli et MySQL ont été déployées à la main sur MicroK8s 1.35.6, avec les images officielles, puis une version 0.2.0 a été livrée. Le détail est dans la note archivée, et le code sur la branche Git `etape-1`.
 
-## Étape 2 : en service
+## Étape 2 : terminée
 
-Le dépôt contient maintenant des tests, deux workflows GitHub Actions, une `Application` ArgoCD et un README avec cinq exercices.
+Un `git push` déclenche les tests, publie l’image et met à jour la version dans Git, puis ArgoCD déploie. Deux modifications ont été livrées ainsi, la seconde sans aucun clic. Le détail est dans la note archivée, et le code sur la branche Git `etape-2`.
 
-**Vérifié avant la mise en service**, sur le PC puis sur un cluster k3s jetable avec ArgoCD 3.4.5, la même version que dans MicroK8s :
+## Étape 3 : prête à être mise en service
 
-- Cinq tests, qui échouent bien quand on casse la sonde ou le contrôle des doublons.
-- La reprise par ArgoCD d’une étape 1 déjà déployée : même pod MySQL, données intactes.
-- Une livraison complète : la migration d’abord, puis l’appli.
-- Une modification à la main annulée en 6 secondes.
-- Une migration cassée bloquée pendant que l’ancienne version sert toujours, puis un correctif déployé en 30 secondes.
-- Une installation à partir de rien en 20 secondes, images déjà téléchargées.
+Le dépôt contient maintenant l’autorité locale, Keycloak avec son opérateur et sa base, la connexion OIDC dans l’appli et un README avec sept exercices.
 
-**Vérifié ensuite en vrai**, avec GitHub, GHCR et MicroK8s :
+**Vérifié sur le PC et sur des clusters k3s jetables**, avec les mêmes versions de Traefik, de cert-manager et d’ArgoCD que dans MicroK8s :
 
-- Les deux workflows réussissent, et l’image est publique sur GHCR.
-- ArgoCD a repris l’étape 1 sur MicroK8s, sans toucher au pod MySQL.
-- Une modification de titre a été livrée par un simple `git push`.
+- Le parcours complet d’alice : redirection, mauvais mot de passe refusé, changement obligatoire du mot de passe provisoire, ajout d’un produit à son nom, déconnexion des deux côtés.
+- Le passage de l’étape 2 à l’étape 3 par ArgoCD en 13 secondes, images déjà téléchargées : aucune coupure mesurée, même pod MySQL.
+- L’installation de Keycloak par ArgoCD, dans le bon ordre, en une minute.
+- Une panne de Keycloak : les personnes connectées continuent, les nouvelles connexions attendent 30 à 45 secondes.
+- L’isolation réseau : depuis un autre namespace, Keycloak et les deux bases sont injoignables.
+- La suppression d’un certificat, la remise à zéro des comptes et `make clean`.
+
+**Pas encore vérifié** :
+
+- La mise en service sur MicroK8s, avec GitHub Actions et le vrai dépôt.
+- L’import de l’autorité dans Firefox ou Chromium, et la console de Keycloak à la souris.
+- L’ensemble en une seule fois : faute de mémoire, ArgoCD avec l’appli et Keycloak avec l’appli ont été testés séparément.
+
+**Mesuré** : Keycloak occupe environ 600 Mo, son opérateur 200 Mo, et l’import des comptes 500 à 600 Mo de plus pendant une demi-minute.
 
 ## La feuille de route en cinq étapes
 
-Chaque étape ajoute une brique à un système qui marche déjà. La première est terminée, la deuxième est en cours. Chaque étape a sa branche `etape-X`, et le README comme cette note sont archivés avec le suffixe `-etape-X`.
+Chaque étape ajoute une brique à un système qui marche déjà. Les deux premières sont terminées, la troisième est en cours. Chaque étape a sa branche `etape-X`, et le README comme cette note sont archivés avec le suffixe `-etape-X`.
 
 1. **Les bases (terminée).** L’appli et MySQL, avec des manifests écrits à la main : c’est là qu’on apprend le plus sur Kubernetes.
-2. **GitOps (en cours).** GitHub Actions teste, construit l’image, la pousse sur GHCR et met à jour la version dans Git. ArgoCD vient chercher le changement, donc le PC n’est pas exposé sur Internet.
-3. **Keycloak.** Installation par son opérateur, avec sa base PostgreSQL et HTTPS. Le formulaire de connexion et les deux comptes provisoires disparaissent.
-4. **Le dump quotidien.** D’abord un `CronJob` Kubernetes, puis Dagster, pour voir ce que l’orchestrateur apporte : historique, relances et alertes.
+2. **GitOps (terminée).** GitHub Actions teste, construit l’image, la pousse sur GHCR et met à jour la version dans Git. ArgoCD vient chercher le changement, donc le PC n’est pas exposé sur Internet.
+3. **Keycloak (en cours).** Installation par son opérateur, avec sa base PostgreSQL et HTTPS. Le formulaire de connexion et le mot de passe commun disparaissent.
+4. **Le dump quotidien.** Pour les deux bases, MySQL et PostgreSQL. D’abord un `CronJob` Kubernetes, puis Dagster, pour voir ce que l’orchestrateur apporte : historique, relances et alertes.
 5. **La casse volontaire.** Supprimer des pods, déployer une version défectueuse, restaurer un dump.
 
 ## Les pièges à garder en tête
 
-Les premiers viennent de l’étape 2, les suivants attendent aux étapes 3 et 4.
+Les premiers viennent des étapes 2 et 3, les suivants attendent à l’étape 4.
 
 **GitOps et ArgoCD**
 
@@ -146,12 +161,18 @@ Les premiers viennent de l’étape 2, les suivants attendent aux étapes 3 et 4
 
 **MicroK8s**
 
-- Il redémarre dès que les adresses IP du PC changent, donc à chaque réseau Docker créé ou supprimé, même par un autre projet. Les pods reviennent seuls en une minute environ.
+- Il redémarre dès que les adresses IP du PC changent, donc à chaque sortie de veille, et à chaque réseau Docker créé ou supprimé, même par un autre projet. Les pods reviennent seuls en une minute environ.
 
-**Keycloak**
+**Keycloak et HTTPS**
 
-- Son adresse doit être la même pour le navigateur et pour les pods. Éviter `localhost` et prendre un nom comme `keycloak.<ip-du-pc>.nip.io`.
-- La ressource `KeycloakRealmImport` [crée un realm, mais ne le met jamais à jour](https://www.keycloak.org/operator/realm-import). Le realm du POC existant peut servir de point de départ.
+- Son adresse publique est écrite dans tous les jetons : elle doit être la même pour tout le monde. Les pods, eux, lui parlent par son adresse interne, grâce à l’option `hostname.backchannelDynamic`.
+- Symfony refuse de parler à un fournisseur d’identité en HTTP simple, même à l’intérieur du cluster. Le certificat de Keycloak couvre donc aussi son adresse interne.
+- La ressource `KeycloakRealmImport` [crée un realm, mais ne le met jamais à jour](https://www.keycloak.org/operator/realm-import). Ensuite, les comptes et les réglages vivent dans la base de Keycloak, pas dans Git.
+- Dans cet import, `temporary: true` ne force pas le changement du mot de passe. Il faut `requiredActions: [UPDATE_PASSWORD]`.
+- L’opérateur ne déclare pas les restrictions qu’exige un namespace `restricted`. Elles sont ajoutées par un patch pour lui, et par `unsupported.podTemplate` pour Keycloak : à revérifier à chaque mise à jour.
+- Ses définitions dépassent 256 Ko, la limite d’un `kubectl apply` classique. ArgoCD les applique avec `ServerSideApply=true`.
+- Changer le type d’utilisateur casse les sessions déjà ouvertes. Le cookie de session a donc changé de nom.
+- Désactiver un compte dans Keycloak ne ferme pas une session déjà ouverte dans l’appli.
 
 **Dagster et les sauvegardes**
 

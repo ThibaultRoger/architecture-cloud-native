@@ -1,45 +1,74 @@
 #!/usr/bin/env bash
-# Crée les Secrets du projet. À lancer une seule fois, avant « make argocd ».
+# Crée les Secrets du projet. À lancer avant « make argocd ». Un Secret qui existe
+# déjà n'est jamais modifié : tu peux relancer ce script sans risque.
+#
 # Ils ne passent jamais par Git : ArgoCD ne les connaît pas et n'y touche pas.
 # Les mots de passe techniques sont tirés au hasard et ne quittent pas le cluster.
 set -euo pipefail
 
 KUBECTL="${KUBECTL:-microk8s kubectl}"
-IMAGE="${IMAGE:?Variable IMAGE absente, par exemple IMAGE=produits:locale}"
 
-if $KUBECTL -n produits get secret mysql-secrets >/dev/null 2>&1; then
-    echo "Les Secrets existent déjà : rien n'est modifié."
-    echo "MySQL garde le mot de passe reçu à son premier démarrage. Pour repartir de zéro : make clean"
-    exit 0
+existe() { # existe <namespace> <nom>
+    [ -n "$($KUBECTL -n "$1" get secret "$2" --ignore-not-found --output name)" ]
+}
+
+creer() { # creer <namespace> <nom>, avec les valeurs sur l'entrée standard
+    $KUBECTL create -f - <<EOF
+apiVersion: v1
+kind: Secret
+metadata:
+  name: $2
+  namespace: $1
+stringData:
+$(cat)
+EOF
+}
+
+hasard() { openssl rand -hex "$1"; }
+
+if ! existe produits mysql-secrets; then
+    creer produits mysql-secrets <<EOF
+  root-password: "$(hasard 24)"
+  password: "$(hasard 24)"
+EOF
 fi
 
-read -rsp "Mot de passe pour les comptes de démonstration alice et bob : " demo_password
-echo
-if [ "${#demo_password}" -lt 8 ]; then
-    echo "Il faut au moins 8 caractères." >&2
+if ! existe produits produits-secrets; then
+    creer produits produits-secrets <<EOF
+  app-secret: "$(hasard 32)"
+EOF
+fi
+
+if ! existe keycloak keycloak-db; then
+    creer keycloak keycloak-db <<EOF
+  username: keycloak
+  password: "$(hasard 24)"
+EOF
+fi
+
+# Le secret partagé entre l'appli et Keycloak : la même valeur dans les deux
+# namespaces, donc créés ensemble ou pas du tout.
+if existe produits produits-oidc && existe keycloak keycloak-realm; then
+    echo "Tous les Secrets existent."
+    exit 0
+elif existe produits produits-oidc || existe keycloak keycloak-realm; then
+    echo "Un seul des deux Secrets « produits-oidc » et « keycloak-realm » existe." >&2
+    echo "Supprime-le, puis relance : ils doivent contenir la même valeur." >&2
     exit 1
 fi
 
-# Seule l'empreinte part dans le cluster, jamais le mot de passe lui-même.
-demo_hash="$(printf '%s' "$demo_password" \
-    | docker run --rm -i "$IMAGE" php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_BCRYPT);')"
+read -rsp "Mot de passe provisoire d'alice et bob (chacun le changera à la première connexion) : " initial
+echo
+if [ "${#initial}" -lt 8 ] || [[ "$initial" == *[\"\\\$]* ]]; then
+    echo "Il faut au moins 8 caractères, sans guillemet double, antislash ni dollar." >&2
+    exit 1
+fi
 
-$KUBECTL create -f - <<EOF
-apiVersion: v1
-kind: Secret
-metadata:
-  name: produits-secrets
-  namespace: produits
-stringData:
-  app-secret: "$(openssl rand -hex 32)"
-  demo-password-hash: '$demo_hash'
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: mysql-secrets
-  namespace: produits
-stringData:
-  root-password: "$(openssl rand -hex 24)"
-  password: "$(openssl rand -hex 24)"
+client_secret="$(hasard 32)"
+creer keycloak keycloak-realm <<EOF
+  client-secret: "$client_secret"
+  initial-password: "$initial"
+EOF
+creer produits produits-oidc <<EOF
+  client-secret: "$client_secret"
 EOF

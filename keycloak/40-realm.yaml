@@ -1,0 +1,82 @@
+# Un « realm » est un espace de comptes et d'applis, séparé des autres.
+#
+# Attention : ce fichier CRÉE le realm, mais ne le met jamais à jour. Une fois
+# importé, c'est Keycloak qui fait foi, et les changements se font dans sa console.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: KeycloakRealmImport
+metadata:
+  name: produits
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  keycloakCRName: keycloak
+  # L'import démarre un second Keycloak, le temps de remplir la base (environ une
+  # minute). Sans cette limite, il prendrait autant de mémoire que le serveur.
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      memory: 768Mi
+  # Remplacent les ${…} ci-dessous. Les valeurs restent hors de Git.
+  placeholders:
+    CLIENT_SECRET:
+      secret:
+        name: keycloak-realm
+        key: client-secret
+    MOT_DE_PASSE_INITIAL:
+      secret:
+        name: keycloak-realm
+        key: initial-password
+  realm:
+    id: produits
+    realm: produits
+    displayName: Produits
+    enabled: true
+    sslRequired: external
+    internationalizationEnabled: true
+    supportedLocales: [fr, en]
+    defaultLocale: fr
+    # Ralentit celui qui essaie des mots de passe au hasard.
+    bruteForceProtected: true
+    passwordPolicy: length(8) and notUsername
+    clients:
+      # Notre appli, vue de Keycloak.
+      - clientId: produits-web
+        name: Produits
+        protocol: openid-connect
+        # Elle prouve son identité avec un secret, qu'elle seule partage.
+        publicClient: false
+        secret: ${CLIENT_SECRET}
+        # Une seule façon de se connecter : la redirection vers Keycloak.
+        standardFlowEnabled: true
+        implicitFlowEnabled: false
+        directAccessGrantsEnabled: false
+        # Keycloak ne renvoie jamais l'utilisateur ailleurs qu'ici.
+        redirectUris:
+          - https://produits.test/oidc/callback
+        attributes:
+          post.logout.redirect.uris: https://produits.test/
+          pkce.code.challenge.method: S256
+    users:
+      # Mot de passe provisoire : « requiredActions » oblige chacun à choisir le
+      # sien à la première connexion.
+      - username: alice
+        enabled: true
+        email: alice@produits.test
+        emailVerified: true
+        firstName: Alice
+        lastName: Démo
+        credentials:
+          - { type: password, value: "${MOT_DE_PASSE_INITIAL}" }
+        requiredActions: [UPDATE_PASSWORD]
+      - username: bob
+        enabled: true
+        email: bob@produits.test
+        emailVerified: true
+        firstName: Bob
+        lastName: Démo
+        credentials:
+          - { type: password, value: "${MOT_DE_PASSE_INITIAL}" }
+        requiredActions: [UPDATE_PASSWORD]

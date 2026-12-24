@@ -12,9 +12,21 @@ framework:
     trusted_headers: ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port']
 
     session:
+        # Un nouveau nom à l'étape 3 : les sessions de l'étape 2 contiennent un
+        # utilisateur que l'appli ne sait plus relire. Elles sont ainsi ignorées.
+        name: produits_session
         handler_id: Symfony\Component\HttpFoundation\Session\Storage\Handler\PdoSessionHandler
         cookie_secure: auto
         cookie_samesite: lax
+
+    http_client:
+        scoped_clients:
+            # Pour parler à Keycloak dans le cluster. Son certificat est signé par
+            # notre propre autorité, que PHP ne connaît pas d'avance.
+            keycloak.client:
+                scope: 'https://keycloak-service\.keycloak\.svc:8443'
+                cafile: '%env(OIDC_CA_FILE)%'
+                timeout: 5
 
     form:
         csrf_protection: true
@@ -28,3 +40,6 @@ when@test:
         # Le client de test garde la session dans un fichier, pas dans un cookie.
         session:
             storage_factory_id: session.storage.factory.mock_file
+        # Un faux Keycloak, qui ne sait que se présenter.
+        http_client:
+            mock_response_factory: App\Tests\FauxKeycloak

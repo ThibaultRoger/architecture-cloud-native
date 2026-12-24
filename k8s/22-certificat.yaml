@@ -1,0 +1,15 @@
+# Le certificat de https://produits.test, signé par notre autorité locale (voir
+# certificats/). Le Secret « produits-tls » contient aussi le certificat public
+# de l'autorité (ca.crt) : l'appli s'en sert pour reconnaître Keycloak.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: produits
+  namespace: produits
+spec:
+  secretName: produits-tls
+  dnsNames:
+    - produits.test
+  issuerRef:
+    kind: ClusterIssuer
+    name: ca-locale

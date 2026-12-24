@@ -7,7 +7,7 @@ IMAGE="${1:?Indique une image, par exemple : $0 produits:locale}"
 
 conteneur="$(docker run --detach --read-only --tmpfs /tmp:mode=1777 \
     --cap-drop ALL --security-opt no-new-privileges \
-    --env APP_SECRET=test --env POD_NAME=test --env DEMO_PASSWORD_HASH=test \
+    --env APP_SECRET=test --env POD_NAME=test \
     --env DATABASE_URL=mysql://test:test@absente:3306/test \
     --publish 127.0.0.1::8080 "$IMAGE")"
 trap 'docker rm --force "$conteneur" >/dev/null' EXIT

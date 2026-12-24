@@ -1,4 +1,4 @@
-# Le contrat entre Git et le cluster : « le dossier k8s de la branche etape-2
+# Le contrat entre Git et le cluster : « le dossier k8s de la branche etape-3
 # décrit le namespace produits ». À appliquer une seule fois, avec « make argocd ».
 #
 # ArgoCD vient lire le dépôt toutes les 3 minutes environ. C'est lui qui appelle
@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://github.com/ThibaultRoger/architecture-cloud-native.git
     # Une branche par étape : c'est cette ligne qui choisit celle qui est déployée.
-    targetRevision: etape-2
+    targetRevision: etape-3
     path: k8s
   destination:
     server: https://kubernetes.default.svc

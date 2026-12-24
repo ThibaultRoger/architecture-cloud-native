@@ -1,0 +1,23 @@
+# Keycloak, sa base et son opérateur (voir keycloak/). Une Application à part :
+# son rythme de mise à jour n'est pas celui de l'appli.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keycloak
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ThibaultRoger/architecture-cloud-native.git
+    targetRevision: etape-3
+    path: keycloak
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: keycloak
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      refresh: true

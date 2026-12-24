@@ -1,0 +1,27 @@
+# https://auth.produits.test : la page de connexion et la console d'administration.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: keycloak
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/ignore-healthcheck: "true"
+    # HTTPS uniquement.
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: public
+  tls:
+    - hosts: [auth.produits.test]
+      secretName: keycloak-tls
+  rules:
+    - host: auth.produits.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: keycloak-service
+                port:
+                  name: http

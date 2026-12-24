@@ -40,5 +40,10 @@ services:
       APP_SECRET: test
       APP_VERSION: test
       POD_NAME: test
-      DEMO_PASSWORD_HASH: mot-de-passe-de-test
+      # Keycloak n'est pas démarré : un faux le remplace (app/tests/FauxKeycloak.php).
+      OIDC_PROVIDER_URI: https://auth.produits.test/realms/produits
+      OIDC_DISCOVERY_URI: https://keycloak-service.keycloak.svc:8443/realms/produits/.well-known/openid-configuration
+      OIDC_CLIENT_ID: produits-web
+      OIDC_CLIENT_SECRET: test
+      OIDC_CA_FILE: /dev/null
       DATABASE_URL: mysql://produits:test@127.0.0.1:3306/produits?charset=utf8mb4

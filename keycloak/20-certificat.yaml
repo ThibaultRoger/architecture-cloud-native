@@ -1,0 +1,15 @@
+# Un certificat pour les deux adresses de Keycloak. cert-manager le crée, le range
+# dans le Secret « keycloak-tls », puis le renouvelle tout seul.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: keycloak
+  namespace: keycloak
+spec:
+  secretName: keycloak-tls
+  dnsNames:
+    - auth.produits.test # depuis le navigateur
+    - keycloak-service.keycloak.svc # depuis l'appli, dans le cluster
+  issuerRef:
+    kind: ClusterIssuer
+    name: ca-locale

@@ -1,0 +1,12 @@
+# Keycloak, sa base et son opérateur. Appliqué par ArgoCD (voir argocd/keycloak.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 00-namespace.yaml
+  - operateur
+  - 10-postgres.yaml
+  - 20-certificat.yaml
+  - 30-keycloak.yaml
+  - 31-ingress.yaml
+  - 40-realm.yaml

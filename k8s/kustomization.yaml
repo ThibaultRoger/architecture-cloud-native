@@ -9,6 +9,8 @@ resources:
   - 00-namespace.yaml
   - 10-configmap.yaml
   - 20-mysql.yaml
+  - 21-mysql-acces.yaml
+  - 22-certificat.yaml
   - 25-migration.yaml
   - 30-app-deployment.yaml
   - 31-app-service.yaml

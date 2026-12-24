@@ -1,0 +1,10 @@
+# Keycloak a son propre namespace : il pourra servir à d'autres applis.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: keycloak
+  annotations:
+    # Si ce fichier disparaît de Git, on garde la base des comptes.
+    argocd.argoproj.io/sync-options: Prune=false
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
