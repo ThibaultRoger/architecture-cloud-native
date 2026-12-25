@@ -207,7 +207,9 @@ make logs                                             # l'appli
 |---|---|
 | Le navigateur affiche un avertissement de sécurité | L'autorité n'est pas importée : étape 7 ci-dessus. |
 | `auth.produits.test` est introuvable | La ligne manque dans `/etc/hosts`. |
-| `no available server` | Keycloak démarre ou redémarre : attends 30 à 60 secondes. |
+| « La connexion a échoué » sur toutes les adresses | MicroK8s est arrêté : `microk8s start`, puis attends deux minutes. |
+| `no available server` | Keycloak démarre ou redémarre, et Kubernetes le sait : attends 30 à 60 secondes. |
+| `Bad Gateway` pendant plus d'une minute | Keycloak est arrêté, et Kubernetes ne le sait pas : [voir ci-dessous](#bad-gateway-alors-que-tout-semble-aller-bien). |
 | « Client introuvable » ou « page introuvable » chez Keycloak | L'import des comptes n'est pas fini : attends le Job `produits`. |
 | Keycloak refuse l'adresse de redirection | L'adresse doit être exactement `https://produits.test`. |
 | « Connexion impossible » dans l'appli | `make logs`. Le plus souvent, le secret de l'appli diffère de celui de Keycloak : le realm a été importé avec un autre Secret. Fais l'exercice 7. |
@@ -215,10 +217,46 @@ make logs                                             # l'appli
 | `CreateContainerConfigError` | Les Secrets manquent : `make secrets`. |
 | Les nouveaux pods de l'appli plantent juste après `make argocd` | L'image de l'étape 3 n'est pas encore publiée : étape 4 ci-dessus. |
 | Tout devient lent, des pods redémarrent | Le PC manque de mémoire : `free -h`, puis ferme des onglets. |
-| Tous les pods redémarrent d'un coup | MicroK8s redémarre quand les adresses IP du PC changent : à la sortie de veille, ou quand un projet Docker Compose crée ou supprime un réseau. |
+| Tous les pods redémarrent d'un coup | MicroK8s redémarre quand les adresses IP du PC changent : à la sortie de veille, ou quand un projet Docker Compose crée ou supprime un réseau. [Un réglage](#microk8s-redémarre-à-la-sortie-de-veille) devrait l'éviter. |
 | `argocd-applicationset-controller` redémarre sans fin | Il manque sa définition, trop grosse pour un `apply` classique : `kubectl apply --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.4.5/manifests/crds/applicationset-crd.yaml` |
 
 Les commandes `kubectl` supposent l'alias `kubectl='microk8s kubectl'`, dans ton `~/.bashrc`.
+
+### Bad Gateway alors que tout semble aller bien
+
+Traefik répond, mais Keycloak est arrêté derrière lui. Pourtant, `make status` affiche `keycloak-0` en `1/1 Running`, et ArgoCD le dit `Healthy`.
+
+C'est le **kubelet** qui est bloqué. Cet agent de Kubernetes surveille les conteneurs du PC : il relance ceux qui s'arrêtent et met à jour l'état des pods. Sans lui, Keycloak n'est pas relancé, et l'état affiché date d'avant la panne.
+
+Pour le confirmer, compte ses erreurs des deux dernières minutes :
+
+```bash
+journalctl -u snap.microk8s.daemon-kubelite --since "-2 min" | grep -c 'Error updating node status'
+```
+
+`0` : le kubelet va bien, cherche ailleurs. Une dizaine : il est bloqué. Redémarre alors MicroK8s :
+
+```bash
+microk8s stop
+microk8s start                 # seul, sans le stop, il ne change rien
+make status                    # après deux minutes
+```
+
+Tous les pods redémarrent, et les données sont conservées. Keycloak peut échouer une première fois, le temps que le réseau interne réponde : il repart seul.
+
+La cause est très probablement un manque de mémoire, qui fige tout le cluster pendant une minute ou deux. Pour l'éviter, garde un œil sur `free -h`, ferme des onglets, et lance `microk8s stop` quand tu ne travailles pas sur le projet.
+
+### MicroK8s redémarre à la sortie de veille
+
+Quand l'adresse IP du PC change, MicroK8s refait son certificat et redémarre tout. Il arrive qu'il ne s'en relève pas : plus aucune adresse ne répond, jusqu'à `microk8s start`. Un fichier vide lui demande de ne plus réagir :
+
+```bash
+touch /var/snap/microk8s/current/var/lock/no-cert-reissue
+```
+
+Pour revenir en arrière, supprime ce fichier. Il ne convient pas si tu pilotes le cluster depuis un autre PC : le certificat ne suivrait plus ta nouvelle adresse.
+
+> **À confirmer.** Ce réglage est en place depuis le 25 décembre 2026, mais aucune sortie de veille ne l'a encore mis à l'épreuve.
 
 ## Livrer, et changer d'étape
 

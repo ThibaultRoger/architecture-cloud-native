@@ -1,17 +1,17 @@
 # Appli Produits : note de synthèse cloud native
 
-24 déc. 2026 · @Thibault
+25 déc. 2026 · @Thibault
 
 > Étape en cours : **3, Keycloak et HTTPS**. Les notes des étapes 1 et 2 sont archivées à côté de celle-ci, avec les suffixes `-etape-1` et `-etape-2`.
 
 ## L’essentiel
 
-Les étapes 1 et 2 sur 5 sont terminées : l’appli Symfony et MySQL tournent sur MicroK8s, sur le PC de Thibault, et un `git push` suffit pour livrer. L’étape 3 est écrite et testée sur un cluster jetable, mais pas encore en service : Keycloak gère les comptes, et tout passe en HTTPS.
+Les étapes 1 et 2 sur 5 sont terminées : l’appli Symfony et MySQL tournent sur MicroK8s, sur le PC de Thibault, et un `git push` suffit pour livrer. L’étape 3 est en service depuis le 24 décembre : Keycloak gère les comptes, et tout passe en HTTPS.
 
 - **But** : apprendre l’architecture cloud native et Kubernetes, en commençant avec MicroK8s sur un PC Ubuntu.
 - **Appli** : des utilisateurs se connectent, saisissent des produits dans un formulaire et consultent la liste.
 - **Demandé par Thibault** : PHP, MySQL, un dump quotidien vers un bucket S3, le code sur GitHub, Keycloak pour les identités et Dagster pour les jobs. Les autres choix de cette note sont des recommandations de Claude.
-- **Prochaine action** : suivre le README pour passer de l’étape 2 à l’étape 3, puis faire les exercices 3, 4 et 7.
+- **Prochaine action** : terminer l’étape 3, avec la connexion d’alice dans le navigateur puis les exercices 3, 4 et 7 du README.
 
 ## Cloud native : la définition à retenir
 
@@ -114,9 +114,9 @@ L’appli et MySQL ont été déployées à la main sur MicroK8s 1.35.6, avec le
 
 Un `git push` déclenche les tests, publie l’image et met à jour la version dans Git, puis ArgoCD déploie. Deux modifications ont été livrées ainsi, la seconde sans aucun clic. Le détail est dans la note archivée, et le code sur la branche Git `etape-2`.
 
-## Étape 3 : prête à être mise en service
+## Étape 3 : en service, pas encore terminée
 
-Le dépôt contient maintenant l’autorité locale, Keycloak avec son opérateur et sa base, la connexion OIDC dans l’appli et un README avec sept exercices.
+Le dépôt contient maintenant l’autorité locale, Keycloak avec son opérateur et sa base, la connexion OIDC dans l’appli et un README avec sept exercices. GitHub Actions et ArgoCD ont tout installé sur MicroK8s le 24 décembre, et l’appli redirige bien vers Keycloak.
 
 **Vérifié sur le PC et sur des clusters k3s jetables**, avec les mêmes versions de Traefik, de cert-manager et d’ArgoCD que dans MicroK8s :
 
@@ -129,11 +129,23 @@ Le dépôt contient maintenant l’autorité locale, Keycloak avec son opérateu
 
 **Pas encore vérifié** :
 
-- La mise en service sur MicroK8s, avec GitHub Actions et le vrai dépôt.
+- Le parcours complet d’alice sur MicroK8s, avec ArgoCD et Keycloak ensemble : faute de mémoire, les clusters jetables les ont testés séparément.
 - L’import de l’autorité dans Firefox ou Chromium, et la console de Keycloak à la souris.
-- L’ensemble en une seule fois : faute de mémoire, ArgoCD avec l’appli et Keycloak avec l’appli ont été testés séparément.
 
 **Mesuré** : Keycloak occupe environ 600 Mo, son opérateur 200 Mo, et l’import des comptes 500 à 600 Mo de plus pendant une demi-minute.
+
+### Les deux pannes du 25 décembre
+
+Les fichiers de l’étape 3 ne sont pas en cause, mais la mémoire que prend Keycloak rend la seconde plus probable. Le README explique comment les reconnaître et les réparer.
+
+| | 14 h 51 | 17 h 32 |
+|---|---|---|
+| Dans le navigateur | « La connexion a échoué » partout | `Bad Gateway` chez Keycloak |
+| Cause | Le PC sort de veille et change d’adresse IP. MicroK8s redémarre, puis reste arrêté après un plantage de `containerd` | Le cluster se fige, très probablement faute de mémoire. Keycloak est arrêté pour être relancé, mais le kubelet se bloque avant de le faire |
+| Réparation | `microk8s start` | `microk8s stop`, puis `microk8s start` |
+| Prévention | Le fichier `no-cert-reissue`, à confirmer à la prochaine sortie de veille | Surveiller la mémoire, arrêter MicroK8s quand il ne sert pas |
+
+**La leçon** : l’état d’un pod n’est que la dernière nouvelle donnée par le kubelet. S’il se tait, `Running` et `Healthy` peuvent être faux, et seul un test de l’adresse elle-même dit la vérité.
 
 ## La feuille de route en cinq étapes
 
@@ -161,7 +173,8 @@ Les premiers viennent des étapes 2 et 3, les suivants attendent à l’étape 4
 
 **MicroK8s**
 
-- Il redémarre dès que les adresses IP du PC changent, donc à chaque sortie de veille, et à chaque réseau Docker créé ou supprimé, même par un autre projet. Les pods reviennent seuls en une minute environ.
+- Il redémarre dès que les adresses IP du PC changent, donc à chaque sortie de veille, et à chaque réseau Docker créé ou supprimé, même par un autre projet. Les pods reviennent en général seuls en une minute environ, mais pas toujours : le 25 décembre, MicroK8s est resté arrêté. Le fichier `no-cert-reissue`, décrit dans le README, devrait l’éviter.
+- Quand la mémoire manque, le kubelet peut se bloquer sans que rien ne l’indique : les pods restent affichés `Running`, même arrêtés.
 
 **Keycloak et HTTPS**
 
